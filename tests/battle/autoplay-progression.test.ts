@@ -388,3 +388,76 @@ test('只有前两个顺位预留法宝格，第三顺位不压制新法宝', ()
   const choice = { type: 'weapon', id: 'meteor', level: 1 } as const;
   assert.equal(buildChoiceScore(choice, g, 40), 40, '前两顺位已齐，第三顺位不再预留');
 });
+
+function draw(g: Game, seed: number) {
+  g.random = seeded(seed);
+  g.choices = g.makeChoices();
+  g.state = 'upgrade';
+}
+
+test('冥府与太虚的默认路线等主力三重后补一件能觉醒的范围减速法宝', () => {
+  const hands = [
+    ['orthodox', 'sword', 'ice', 13],
+    ['demonic', 'fire', 'banner', 16],
+    ['demonic', 'fire', 'nest', 51],
+    ['dual', 'sword', 'ice', 714],
+    ['dual', 'sword', 'banner', 19],
+    ['dual', 'sword', 'nest', 323],
+  ] as const;
+  for (const [path, main, support, seed] of hands) {
+    const g = game(path);
+    for (let stage = 0; stage <= 6; stage++) {
+      g.stage = stage;
+      own(g, [main], 3);
+      draw(g, seed);
+      assert.ok(g.choices.some((c) => c.id === support));
+      assert.equal(pick(g).id, stage === 4 || stage === 5 ? support : main);
+    }
+  }
+});
+
+test('控场副手只补缺，并沿用玩家的培养设置和原路线重悟决定', () => {
+  const g = game('orthodox');
+  g.stage = 5;
+  own(g, ['sword'], 2);
+  draw(g, 13);
+  assert.equal(pick(g).id, 'sword');
+  g.weapons[0].level = 3;
+  draw(g, 13);
+  for (const mode of ['native', 'offense', 'survival', 'custom'] as const) {
+    g.save.autoplayBuild = { mode, targets: ['sword', '', '', '', '', ''] };
+    assert.equal(pick(g).id, 'sword');
+  }
+  for (const first of ['', 'skull']) {
+    g.save.autoplayBuild = { mode: 'custom', targets: [first, '', '', '', '', ''] };
+    assert.equal(pick(g).id, 'ice');
+  }
+  g.save.autoplayBuild.mode = 'default';
+  g.tribulation = 1;
+  assert.equal(pick(g).id, 'sword');
+  g.tribulation = 0;
+  g.passives = { power: 2, haste: 1, duration: 1, crit: 1 };
+  assert.equal(pick(g).id, 'sword');
+  g.passives = {};
+  draw(g, 1086);
+  assert.equal(pick(g).id, 'power');
+  g.player.hp = g.player.maxHp * 0.2;
+  draw(g, 1120);
+  assert.equal(pick(g).id, 'guard');
+  g.player.hp = g.player.maxHp;
+  draw(g, 1363);
+  assert.deepEqual(
+    g.choices.map((c) => c.id),
+    ['orbit', 'ice', 'area'],
+  );
+  assert.equal(autoplayChoice(g)?.reroll, true);
+  g.rerolls = 0;
+  assert.equal(pick(g).id, 'ice');
+
+  const mixed = game('dual');
+  mixed.stage = 4;
+  own(mixed, ['sword', 'banner'], 3);
+  draw(mixed, 377);
+  assert.ok(mixed.choices.some((c) => ['ice', 'nest'].includes(c.id) && c.level === 1));
+  assert.equal(pick(mixed).id, 'sword');
+});

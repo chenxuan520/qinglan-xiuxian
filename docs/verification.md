@@ -2,6 +2,7 @@
 
 按月存放于 `docs/verification/`，每月内按时间正序，新记录只追加到当月文件末尾。历史数值、结构版本和测试结论不代表当前规则；现行玩法见 [玩法详解](gameplay.md)，自动测试的最新结果见 [运行监控](https://xiuxian.011203.xyz/monitor/)。
 
+- [2026-12](verification/2026-12.md)
 - [2026-11](verification/2026-11.md)
 - [2026-10](verification/2026-10.md)
 - [2026-09](verification/2026-09.md)

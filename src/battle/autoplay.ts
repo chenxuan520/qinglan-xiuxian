@@ -14,7 +14,7 @@ import {
   regionalHazard,
   entanglingHazard,
 } from './regional-hazards.ts';
-import { buildChoiceScore } from './autoplay-build.ts';
+import { buildChoiceScore, usesDefaultBuild } from './autoplay-build.ts';
 
 const favored = [
   'sword',
@@ -527,6 +527,27 @@ function autoplayDirection(g: Game) {
   }
   return best;
 }
+const groupSlowWeapons = ['ice', 'banner', 'nest'];
+
+// 冥府、太虚场上怪群密集。已有成形输出时，在法宝选项里补一件群体减速。
+function controlCompanion(g: Game, choice: Choice) {
+  if (
+    (g.stage !== 4 && g.stage !== 5) ||
+    g.tribulation ||
+    choice.type !== 'weapon' ||
+    !usesDefaultBuild(g) ||
+    !g.weapons.some((w) => w.level >= 3) ||
+    g.weapons.some((w) => groupSlowWeapons.includes(w.id))
+  )
+    return -1;
+  return g.choices.findIndex(
+    (c) =>
+      c.type === 'weapon' &&
+      c.level === 1 &&
+      groupSlowWeapons.includes(c.id) &&
+      awakenOutlook(g, c.id) !== 'dead',
+  );
+}
 export function autoplayChoice(game: Game) {
   const ranked = game.choices
     .map((choice, index) => ({
@@ -535,5 +556,8 @@ export function autoplayChoice(game: Game) {
     }))
     .sort((a, b) => b.score - a.score);
   if (!ranked.length) return null;
-  return { index: ranked[0].index, reroll: ranked[0].score < 15 && game.rerolls > 0 };
+  const best = ranked[0];
+  const reroll = best.score < 15 && game.rerolls > 0;
+  const companion = reroll ? -1 : controlCompanion(game, game.choices[best.index]);
+  return { index: companion < 0 ? best.index : companion, reroll };
 }

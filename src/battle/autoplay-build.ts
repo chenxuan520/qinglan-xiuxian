@@ -70,6 +70,19 @@ export function changeAutoplayBuild(current: AutoplayBuild, field: string, value
   return next;
 }
 
+function compatibleTargets(build: AutoplayBuild, game: Game) {
+  return build.targets.filter((id) => id && allowsSchool(game.path, treasure(id).school));
+}
+
+export function usesDefaultBuild(game: Game) {
+  const build = game.save.autoplayBuild;
+  return (
+    !build ||
+    build.mode === 'default' ||
+    (build.mode === 'custom' && compatibleTargets(build, game).length === 0)
+  );
+}
+
 // 只给实际抽到的机缘排序；不修改候选、随机数、走位或战斗属性。
 export function buildChoiceScore(c: Choice, g: Game, original: number) {
   const build = g.save.autoplayBuild;
@@ -77,7 +90,7 @@ export function buildChoiceScore(c: Choice, g: Game, original: number) {
   const targets =
     build.mode === 'native'
       ? [g.weapons[0]?.id].filter((id): id is NonNullable<typeof id> => !!id)
-      : build.targets.filter((id) => id && allowsSchool(g.path, treasure(id).school));
+      : compatibleTargets(build, g);
   const rank = (id: string) => targets.indexOf(id);
   if (build.mode !== 'survival' && build.mode !== 'offense' && !targets.length) return original;
   if (c.type === 'evolve') return original;
