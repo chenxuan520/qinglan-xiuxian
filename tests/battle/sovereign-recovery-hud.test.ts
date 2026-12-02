@@ -307,3 +307,17 @@ test('确认前暂停JSON续局不丢失，确认后刷新不重播，旧Game回
     assert.equal(Object.hasOwn(shown.save, 'sovereignRecoveryPending'), false);
     hud.reset();
   }));
+
+test('无尽模式的轮次写入 HUD 并在回合变化后刷新', () =>
+  fixture((f) => {
+    const save = freshSave('heaven', ['metal'], 'dual', () => 0.5);
+    Object.assign(save, { unlocked: 6, completed: [0, 1, 2, 3, 4, 5, 6], cultivation: 1e9 });
+    const game = Game.createEndless(save, { weapons: [save.starter], passives: [] }, () => 0.5);
+    const hud = f.hud(game);
+    hud.update(game);
+    assert.equal(f.document.getElementById('encounter-name').textContent, '劫海试剑 · 第 1 轮');
+    game.endlessRound = 4;
+    hud.update(game);
+    assert.equal(f.document.getElementById('encounter-name').textContent, '劫海试剑 · 第 4 轮');
+    hud.reset();
+  }));
