@@ -165,6 +165,7 @@ export function startInterfaceTour(
           schoolFilter: 'all',
           selectedTreasure: sample.starter,
           bookTab: 'treasures',
+          endlessAvailable: 'hidden',
         }),
       );
     if (next === 'medicine')

@@ -8,7 +8,14 @@ import {
   EXTREME_EXIT_ACTIONS,
 } from '../core/life-mode.ts';
 import type { executeAuctionTrade } from '../market/auction-ui.ts';
-import { showSectService, showTownArrival } from '../battle/scene-flow.ts';
+import {
+  beginEndless,
+  openEndlessPanel,
+  showSectService,
+  showTownArrival,
+  toggleEndlessPassive,
+  toggleEndlessWeapon,
+} from '../battle/scene-flow.ts';
 import type {
   adSupplies,
   allowsSchool,
@@ -194,6 +201,8 @@ export interface ActionShell {
   readonly closeRewardAd: () => void;
   readonly damagePanel: typeof damagePanel;
   difficulty: number;
+  endlessWeapons: string[];
+  endlessPassives: string[];
   readonly document: Document;
   readonly downloadJson: (text: string, name: string) => void;
   readonly endLifetime: () => boolean;
@@ -203,6 +212,7 @@ export interface ActionShell {
     run?: Game | null,
     tribulation?: boolean,
     combat?: boolean,
+    extraTerrains?: boolean,
   ) => boolean;
   readonly enterImmortalGate: typeof enterImmortalGate;
   readonly enterTownVisit: typeof enterTownVisit;
@@ -483,7 +493,39 @@ export function dispatchAction(shell: ActionShell, action: string, id?: string) 
   if (handleToggles(shell, action)) return;
   if (handlePanels(shell, action, id)) return;
   if (handlePreparation(shell, action, id)) return;
+  if (handleEndless(shell, action, id)) return;
   handleRun(shell, action, id);
+}
+
+function handleEndless(shell: ActionShell, action: string, id?: string): boolean {
+  if (action === 'endless') {
+    openEndlessPanel(shell);
+    return true;
+  }
+  if (action === 'endless-weapon') {
+    toggleEndlessWeapon(shell, id ?? '');
+    return true;
+  }
+  if (action === 'endless-passive') {
+    toggleEndlessPassive(shell, id ?? '');
+    return true;
+  }
+  if (action === 'endless-start') {
+    if (shell.assetsReady) void shell.mobileDisplay.enter();
+    beginEndless(shell);
+    return true;
+  }
+  if (action === 'endless-retry') {
+    shell.returnLobby();
+    openEndlessPanel(shell);
+    return true;
+  }
+  if (action === 'endless-exit') {
+    shell.returnLobby();
+    shell.showPanel('arsenal');
+    return true;
+  }
+  return false;
 }
 
 // 伏击未了、终章与待轮回时只处理对应动作；关闭留影时先取消生成。

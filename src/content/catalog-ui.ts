@@ -11,7 +11,7 @@ import { forge, forgeCost, forgeDamageBonus, type SaveData } from '../core/progr
 import type { ActionShell } from '../ui/action-controller.ts';
 import { currency, weaponAffinity, catalogEvolutionRecipe } from '../ui/common-ui.ts';
 import { TREASURE_LORE } from '../items/treasure-lore.ts';
-import { icon } from '../core/icons.ts';
+import { icon, smallIcon } from '../core/icons.ts';
 import { masteryDescription } from '../town/mortal-ui.ts';
 import type { PanelDefinition } from '../ui/panel-host.ts';
 import { CURIOS } from '../items/curio-info.ts';
@@ -25,6 +25,7 @@ export interface CatalogView {
   selectedTreasure: string;
   bookTab: string;
   weapons?: Weapon[];
+  endlessAvailable?: 'hidden' | 'open' | 'busy' | 'tribulation';
 }
 // 与藏器阁共用按需模块；保存成功后才应用炼器与成就。
 export function forgeTreasure(shell: ActionShell) {
@@ -84,6 +85,10 @@ export function catalogPanel(save: SaveData, view: CatalogView): PanelDefinition
         `<button data-action="book-tab" data-id="${tab.id}" class="${bookTab === tab.id ? 'active' : ''}" aria-pressed="${bookTab === tab.id}">${tab.name} <b>${tab.count}</b></button>`,
     )
     .join('')}</div><div class="header-right">${currency(save)}</div></div>`;
+  const endlessEntry =
+    view.endlessAvailable && view.endlessAvailable !== 'hidden'
+      ? `<p class="panel-note endless-entry"><button class="text-link" data-action="endless" ${view.endlessAvailable === 'busy' ? 'disabled title="尚有历练未了"' : view.endlessAvailable === 'tribulation' ? 'disabled title="天劫将至"' : ''}>试剑 ${smallIcon('arrow')}</button></p>`
+      : '';
   return {
     title: '万般法宝，皆可入道',
     subtitle: '藏器阁',
@@ -109,7 +114,7 @@ export function catalogPanel(save: SaveData, view: CatalogView): PanelDefinition
                   )
                   .join('')
           }</div>${bookTab === 'passives' ? detail : ''}<p class="panel-note">当前路线：${pathInfo(save.path).name}。纯修只领悟本流派法宝和功法，兼修可混搭。出发携带 1 件本命法宝，局内最多 6 件。精英宝匣可直接提升法宝重数，妖王遗宝收入藏器阁后可设本命与永久炼器；未收藏法宝仍可在局内领悟。</p>`
-    }`,
+    }${endlessEntry}`,
     wide: true,
   };
 }

@@ -8,6 +8,7 @@ import { isExtremeLife, difficultyAllowed, rewardDisabled } from '../core/life-m
 import { resourceFailureContent } from '../items/resource-panel.ts';
 import { commitSaveAction } from '../core/save-action.ts';
 import type { ActionShell } from '../ui/action-controller.ts';
+import type { SaveData } from '../core/progress.ts';
 import type { ParentId } from '../town/hometown.ts';
 import type { TownResident } from '../town/town-population.ts';
 import { windWingsWalk } from '../town/town.ts';
@@ -15,6 +16,24 @@ import type { PanelLocation } from '../ui/panel-host.ts';
 import type { AdPlacement } from '../ads/ads.ts';
 import type { Game } from './game.ts';
 import { altarPromptModal } from './altar-ui.ts';
+import {
+  MAX_PASSIVES,
+  evolutionPassives,
+  formatTime,
+  passive,
+  pathInfo,
+  treasure,
+} from '../core/data.ts';
+import { icon } from '../core/icons.ts';
+import {
+  endlessPassivePool,
+  endlessPath,
+  endlessWeaponPool,
+  readEndlessBest,
+  readEndlessLoadout,
+  writeEndlessLoadout,
+  type EndlessLoadout,
+} from './endless.ts';
 export function renderEpilogue(shell: ActionShell) {
   shell.battleHud.reset();
   shell.leaveTown();
@@ -530,9 +549,18 @@ export function renderPanel(shell: ActionShell) {
       selectedTreasure: shell.selectedTreasure,
       bookTab: shell.bookTab,
       weapons: (shell.game ?? shell.pendingRun)?.weapons,
+      endlessAvailable: endlessOpen(shell)
+        ? shell.game && !shell.settled
+          ? 'busy'
+          : shell.tribulationDue(shell.save)
+            ? 'tribulation'
+            : 'open'
+        : 'hidden',
     });
     shell.panelFrame(view.title, view.subtitle, view.body, view.wide);
     if (shell.panel === 'treasure-detail') return;
+  } else if (shell.panel === 'endless') {
+    renderEndlessLoadout(shell);
   } else if (shell.panel === 'cultivation') {
     const view = shell.cultivationPanel(shell.save, shell.selectedStage);
     shell.panelFrame(view.title, view.subtitle, view.body, view.wide);
@@ -889,6 +917,7 @@ export function ensureScene(
   run?: Game | null,
   tribulation = false,
   combat = false,
+  extraTerrains = false,
 ) {
   if (shell.saveLock) return false;
   const extra =
@@ -907,6 +936,7 @@ export function ensureScene(
       .max
   )
     extraImages.push('/assets/qinglan-prologue.webp');
+  if (extraTerrains) extraImages.push(...shell.STAGES.map((s) => s.terrain));
   const battle = combat || !!run || isTribulation;
   if (shell.renderer.hasScene(stage, isTribulation, extra, extraImages, battle)) return true;
   if (shell.sceneLoading) return false;
@@ -954,7 +984,7 @@ export function ensureScene(
         if (shell.saveLock) return;
         loading.remove();
         shell.sceneLoading = false;
-        shell.ensureScene(stage, next, run, tribulation, combat);
+        shell.ensureScene(stage, next, run, tribulation, combat, extraTerrains);
       };
       retry.focus();
     });
@@ -1059,7 +1089,11 @@ export function restoreRun(shell: ActionShell) {
 
 export function returnLobby(shell: ActionShell) {
   const years =
-    shell.game && shell.settled && shell.save.runs === 1 && !shell.game.tribulation
+    shell.game &&
+    shell.settled &&
+    shell.save.runs === 1 &&
+    !shell.game.tribulation &&
+    !shell.game.endless
       ? shell.game.elapsedYears
       : undefined;
   shell.game = null;
@@ -1109,6 +1143,154 @@ export function beginTribulation(shell: ActionShell) {
   });
   shell.renderHud();
   shell.lastFrame = shell.performance.now();
+}
+
+function endlessOpen(shell: ActionShell): boolean {
+  return shell.realmInfo(
+    shell.save.cultivation,
+    shell.save.completed.includes(shell.FINAL_TRIAL_STAGE),
+  ).max;
+}
+
+/** 配装面板正文：法宝 1–6 件，功法含宗门自动加入的一项。 */
+export function endlessLoadoutBody(save: SaveData, selection: EndlessLoadout): string {
+  const path = endlessPath(save);
+  const weaponPool = endlessWeaponPool(save, path);
+  const passivePool = endlessPassivePool(path);
+  const member = save.mortal.member?.id;
+  const chosenWeapons = selection.weapons.filter((id) => weaponPool.includes(id)).slice(0, 6);
+  const cap = Math.max(0, MAX_PASSIVES - (member ? 1 : 0));
+  const chosenPassives = selection.passives
+    .filter((id) => passivePool.includes(id) && id !== member)
+    .slice(0, cap);
+  const totalPassives = (member ? 1 : 0) + chosenPassives.length;
+  const weaponCards = weaponPool
+    .map((id) => {
+      const t = treasure(id);
+      const selected = chosenWeapons.includes(id);
+      const evolvable = evolutionPassives(t, path).some(
+        (pid) => pid === member || chosenPassives.includes(pid),
+      );
+      const disabled = !selected && chosenWeapons.length >= 6;
+      return `<button class="collection-card ${selected ? 'selected' : ''}" data-action="endless-weapon" data-id="${id}" style="--item-color:${t.color}" aria-pressed="${selected}" ${disabled ? 'disabled' : ''}>${icon(id, t.color)}<div><strong>${t.name}</strong><small>${pathInfo(t.school).name}</small></div>${selected && evolvable ? '<span class="equipped-label">觉醒</span>' : ''}</button>`;
+    })
+    .join('');
+  const memberCard =
+    member && passivePool.includes(member)
+      ? (() => {
+          const p = passive(member);
+          return `<button class="collection-card selected" data-action="endless-passive" data-id="${member}" style="--item-color:${p.color}" aria-pressed="true" disabled>${icon(member, p.color)}<div><strong>${p.name}</strong><small>宗门功法 · 不可取消</small></div><span class="equipped-label">宗门</span></button>`;
+        })()
+      : '';
+  const passiveCards = passivePool
+    .filter((id) => id !== member)
+    .map((id) => {
+      const p = passive(id);
+      const selected = chosenPassives.includes(id);
+      const disabled = !selected && totalPassives >= MAX_PASSIVES;
+      return `<button class="collection-card ${selected ? 'selected' : ''}" data-action="endless-passive" data-id="${id}" style="--item-color:${p.color}" aria-pressed="${selected}" ${disabled ? 'disabled' : ''}>${icon(id, p.color)}<div><strong>${p.name}</strong><small>${pathInfo(p.school).name}</small></div></button>`;
+    })
+    .join('');
+  const best = readEndlessBest();
+  const bestLine = best
+    ? `<p class="panel-note">本机最佳 · 第 ${best.round} 轮 · ${formatTime(best.seconds)} · ${best.bosses} 位妖王</p>`
+    : '';
+  return `<p class="panel-note">成仙之后的练兵场。自选已得法宝与功法，满级入阵，只与妖王相搏，看能撑到第几轮。不计年岁，不得修为，不改此世分毫。</p><h3 class="guide-subheading">法宝 ${chosenWeapons.length} / 6</h3><div class="collection-grid">${weaponCards || '<p class="panel-note">本世尚未收藏可用法宝。</p>'}</div><h3 class="guide-subheading">功法 ${totalPassives} / ${MAX_PASSIVES}</h3><div class="collection-grid">${memberCard}${passiveCards}</div>${bestLine}<div class="result-actions"><button class="primary-button" data-action="endless-start" ${chosenWeapons.length ? '' : 'disabled'}>入阵</button></div>`;
+}
+
+function renderEndlessLoadout(shell: ActionShell) {
+  const body = endlessLoadoutBody(shell.save, {
+    weapons: shell.endlessWeapons,
+    passives: shell.endlessPassives,
+  });
+  panelFrame(shell, '劫海试剑', '择器入劫', body, true);
+}
+
+/** 从藏器阁入口打开配装面板，并预选上次仍可用的配装。 */
+export function openEndlessPanel(shell: ActionShell) {
+  if (!endlessOpen(shell)) return;
+  if (shell.game && !shell.settled) {
+    shell.toast('尚有历练未了');
+    return;
+  }
+  if (shell.tribulationDue(shell.save)) {
+    shell.toast('天劫将至');
+    return;
+  }
+  const path = endlessPath(shell.save);
+  const weaponPool = endlessWeaponPool(shell.save, path);
+  const passivePool = endlessPassivePool(path);
+  const member = shell.save.mortal.member?.id;
+  const stored = readEndlessLoadout();
+  shell.endlessWeapons = (stored?.weapons ?? [])
+    .filter((id) => weaponPool.includes(id))
+    .slice(0, 6);
+  shell.endlessPassives = (stored?.passives ?? [])
+    .filter((id) => passivePool.includes(id) && id !== member)
+    .slice(0, Math.max(0, MAX_PASSIVES - (member ? 1 : 0)));
+  shell.panel = 'endless';
+  shell.renderPanel();
+}
+
+export function toggleEndlessWeapon(shell: ActionShell, id: string) {
+  if (shell.panel !== 'endless') return;
+  if (!endlessWeaponPool(shell.save, endlessPath(shell.save)).includes(id)) return;
+  const selected = shell.endlessWeapons;
+  if (selected.includes(id)) shell.endlessWeapons = selected.filter((wid) => wid !== id);
+  else if (selected.length < 6) shell.endlessWeapons = [...selected, id];
+  shell.renderPanel();
+}
+
+export function toggleEndlessPassive(shell: ActionShell, id: string) {
+  if (shell.panel !== 'endless') return;
+  const member = shell.save.mortal.member?.id;
+  if (id === member) return;
+  if (!endlessPassivePool(endlessPath(shell.save)).includes(id)) return;
+  const selected = shell.endlessPassives;
+  if (selected.includes(id)) shell.endlessPassives = selected.filter((pid) => pid !== id);
+  else if (selected.length + (member ? 1 : 0) < MAX_PASSIVES)
+    shell.endlessPassives = [...selected, id];
+  shell.renderPanel();
+}
+
+function enterEndless(shell: ActionShell, loadout: EndlessLoadout) {
+  if (!shell.ensureScene(6, () => enterEndless(shell, loadout), null, false, true, true)) return;
+  writeEndlessLoadout(loadout);
+  shell.game = shell.Game.createEndless(shell.save, loadout);
+  shell.settled = false;
+  shell.rewards = null;
+  shell.abandonConfirm = false;
+  shell.panel = '';
+  shell.modal.innerHTML = '';
+  shell.previousState = 'playing';
+  shell.game.onEvent = shell.gameEvent;
+  shell.battleHud.reset();
+  shell.frameRate.reset();
+  shell.clearInput();
+  shell.renderHud();
+  if (shell.save.sound) shell.gameAudio.sync();
+}
+
+/** 以面板当前选择入阵。 */
+export function beginEndless(shell: ActionShell) {
+  if (!endlessOpen(shell)) return;
+  if (shell.game && !shell.settled) return;
+  if (shell.tribulationDue(shell.save)) return;
+  const path = endlessPath(shell.save);
+  const weaponPool = endlessWeaponPool(shell.save, path);
+  const passivePool = endlessPassivePool(path);
+  const member = shell.save.mortal.member?.id;
+  const loadout: EndlessLoadout = {
+    weapons: shell.endlessWeapons.filter((id) => weaponPool.includes(id)).slice(0, 6),
+    passives: shell.endlessPassives
+      .filter((id) => passivePool.includes(id) && id !== member)
+      .slice(0, Math.max(0, MAX_PASSIVES - (member ? 1 : 0))),
+  };
+  if (!loadout.weapons.length) {
+    shell.toast('至少选择一件法宝');
+    return;
+  }
+  enterEndless(shell, loadout);
 }
 
 export function finishTribulation(shell: ActionShell) {

@@ -120,6 +120,7 @@ import {
   type SpiritRootId,
   type ElementId,
   adSupplies,
+  formatTime,
 } from './core/data.ts';
 import {
   parseSave,
@@ -145,6 +146,7 @@ import {
   type BirthInheritance,
 } from './core/progress.ts';
 import { Game } from './battle/game.ts';
+import { betterEndless, readEndlessBest, writeEndlessBest } from './battle/endless.ts';
 import {
   exportSave,
   importSave,
@@ -378,6 +380,8 @@ let panel = '',
   bookTab = 'treasures',
   selectedTreasure = save.starter,
   settled = false;
+let endlessWeapons: string[] = [],
+  endlessPassives: string[] = [];
 let journeyCardReturn:
   | 'chronicle'
   | 'lifespan-farewell'
@@ -505,7 +509,7 @@ function persist() {
     return false;
   if (!save.journeyEnded && !save.pendingReincarnation && !save.mortal.marketSocial?.ambush)
     syncHumanStories(save);
-  const active = game && !settled ? game : pendingRun;
+  const active = game && !settled && !game.endless ? game : pendingRun;
   try {
     writeSave(save, active);
     return true;
@@ -1470,6 +1474,22 @@ function renderDeath() {
   modal.innerHTML = deathModal(game);
   modal.querySelector<HTMLButtonElement>('button')?.focus();
 }
+function renderEndlessResult() {
+  if (!game?.endless) return;
+  const record = {
+    round: game.endlessRound,
+    seconds: game.time,
+    bosses: game.endlessBosses,
+    at: Date.now(),
+  };
+  const best = readEndlessBest();
+  const isNew = betterEndless(record, best);
+  if (isNew) writeEndlessBest(record);
+  const shown = isNew || !best ? record : best;
+  panel = 'endless-result';
+  modal.innerHTML = `<div class="modal-backdrop"><section class="result-panel" role="dialog" aria-modal="true" aria-label="劫海试剑结算"><div class="eyebrow">劫海试剑</div><h2>剑止于此</h2><p>到达第 ${record.round} 轮 · 坚持 ${formatTime(record.seconds)} · 击败妖王 ${record.bosses} 位</p>${isNew ? '<p class="boss-reward">新纪录</p>' : ''}<p class="panel-note">本机最佳 · 第 ${shown.round} 轮 · ${formatTime(shown.seconds)} · ${shown.bosses} 位妖王</p><div class="result-actions"><button class="primary-button" data-action="endless-retry">再试一次</button><button class="secondary-button" data-action="endless-exit">返回</button></div></section></div>`;
+  modal.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+}
 function showReviveAd() {
   return sceneFlow.showReviveAd(shellBindings());
 }
@@ -1524,8 +1544,17 @@ function ensureScene(
   run?: Game | null,
   tribulation = false,
   combat = false,
+  extraTerrains = false,
 ) {
-  return sceneFlow.ensureScene(shellBindings(), stage, next, run, tribulation, combat);
+  return sceneFlow.ensureScene(
+    shellBindings(),
+    stage,
+    next,
+    run,
+    tribulation,
+    combat,
+    extraTerrains,
+  );
 }
 function startRun(replacePending = false) {
   return sceneFlow.startRun(shellBindings(), replacePending);
@@ -1837,6 +1866,10 @@ function shellBindings(): ActionShell {
     get damagePanel() { return damagePanel; },
     get difficulty() { return difficulty; },
     set difficulty(next) { difficulty = next; },
+    get endlessWeapons() { return endlessWeapons; },
+    set endlessWeapons(next) { endlessWeapons = next; },
+    get endlessPassives() { return endlessPassives; },
+    set endlessPassives(next) { endlessPassives = next; },
     get document() { return document; },
     get downloadJson() { return downloadJson; },
     get endLifetime() { return endLifetime; },
@@ -2581,14 +2614,14 @@ function simulate(dt: number, now: number) {
       save.completed.includes(FINAL_TRIAL_STAGE),
     ).step;
     game.update(dt);
-    if (!game.tribulation && tribulationDue(save)) {
+    if (!game.endless && !game.tribulation && tribulationDue(save)) {
       if (panel !== 'tribulation-pending' && panel !== 'tribulation-forfeit') {
         renderTribulationPending();
         persist();
       }
       return;
     }
-    if (game.expired) {
+    if (!game.endless && game.expired) {
       if (previousState !== 'lost') {
         previousState = 'lost';
         if (isExtremeLife(save)) beginJourneyFarewell('extreme');
@@ -2608,7 +2641,10 @@ function simulate(dt: number, now: number) {
       if (game.state === 'won' && !settled) finishRun();
       if (!game) return;
       if (game.state === 'lost' && !settled) {
-        if (abandonConfirm) finishRun();
+        if (game.endless) {
+          settled = true;
+          renderEndlessResult();
+        } else if (abandonConfirm) finishRun();
         else {
           renderDeath();
           persist();
@@ -2658,7 +2694,7 @@ function tick(now: number, draw: boolean) {
     renderer.draw(
       game,
       now,
-      game?.stage ?? selectedStage,
+      game?.sceneStage ?? selectedStage,
       game ? 0 : realmInfo(save.cultivation, save.completed.includes(FINAL_TRIAL_STAGE)).index,
       save.path,
     );

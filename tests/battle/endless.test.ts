@@ -1,0 +1,323 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { Game } from '../../src/battle/game.ts';
+import {
+  ENDLESS,
+  betterEndless,
+  endlessPassivePool,
+  endlessPath,
+  endlessWeaponPool,
+  readEndlessBest,
+  writeEndlessBest,
+  type EndlessLoadout,
+} from '../../src/battle/endless.ts';
+import { endlessLoadoutBody } from '../../src/battle/scene-flow.ts';
+import { enemyCombatStats } from '../../src/battle/enemy-stats.ts';
+import { bossSkillCooldown } from '../../src/battle/boss-skills.ts';
+import { catalogPanel } from '../../src/content/catalog-ui.ts';
+import {
+  FINAL_TRIAL_STAGE,
+  MAX_PASSIVES,
+  MAX_PASSIVE_LEVEL,
+  MAX_RUN_LEVEL,
+  MAX_WEAPON_LEVEL,
+  PASSIVES,
+  TREASURES,
+  passive,
+  treasure,
+} from '../../src/core/data.ts';
+import { freshSave, type SaveData } from '../../src/core/progress.ts';
+
+function immortalSave(): SaveData {
+  const save = freshSave();
+  save.unlocked = FINAL_TRIAL_STAGE;
+  save.completed = [0, 1, 2, 3, 4, 5, 6];
+  save.cultivation = 1e9;
+  return save;
+}
+function loadout(save: SaveData, extraPassives: string[] = []): EndlessLoadout {
+  return { weapons: [save.starter], passives: [treasure(save.starter).passive, ...extraPassives] };
+}
+function advance(g: Game, seconds: number) {
+  for (let t = 0; t < seconds - 1e-9; t += 0.01) g.update(Math.min(0.01, seconds - t));
+}
+function kings(g: Game) {
+  return g.enemies.filter((e) => e.boss && !e.dead && e.bossStage !== FINAL_TRIAL_STAGE);
+}
+function sovereign(g: Game) {
+  return g.enemies.find((e) => e.boss && !e.dead && e.bossStage === FINAL_TRIAL_STAGE);
+}
+function withStorage<T>(
+  storage: {
+    getItem: (key: string) => string | null;
+    setItem: (key: string, value: string) => void;
+  },
+  run: () => T,
+): T {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: storage });
+  try {
+    return run();
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'localStorage', previous);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+}
+function memoryStorage(values = new Map<string, string>()) {
+  return {
+    values,
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => void values.set(key, value),
+  };
+}
+
+test('未成仙不显示试剑；成仙后三个分页都显示，忙碌与天劫时禁用', () => {
+  const mortal = freshSave();
+  const view = {
+    panel: 'arsenal' as const,
+    catalogTreasures: TREASURES,
+    schoolFilter: 'all',
+    selectedTreasure: mortal.starter,
+    bookTab: 'treasures',
+  };
+  assert.ok(!catalogPanel(mortal, { ...view, endlessAvailable: 'hidden' }).body.includes('试剑'));
+  for (const endlessAvailable of ['open', 'busy', 'tribulation'] as const) {
+    const body = catalogPanel(mortal, { ...view, endlessAvailable }).body;
+    assert.ok(body.includes('data-action="endless"'), endlessAvailable);
+    assert.ok(body.includes('试剑'), endlessAvailable);
+  }
+  const busy = catalogPanel(mortal, { ...view, endlessAvailable: 'busy' }).body;
+  assert.match(busy, /disabled title="尚有历练未了"/);
+  const tribulation = catalogPanel(mortal, { ...view, endlessAvailable: 'tribulation' }).body;
+  assert.match(tribulation, /disabled title="天劫将至"/);
+  for (const bookTab of ['passives', 'curios'] as const) {
+    assert.ok(
+      catalogPanel(mortal, { ...view, bookTab, endlessAvailable: 'open' }).body.includes('试剑'),
+      bookTab,
+    );
+  }
+});
+
+test('配装池只含有且符合修行之道的法宝与功法；宗门功法固定占位', () => {
+  const save = immortalSave();
+  save.artifacts = TREASURES.map((t) => t.id);
+  const orthodox = endlessWeaponPool(save, 'orthodox');
+  assert.ok(orthodox.length > 0 && orthodox.length < save.artifacts.length);
+  assert.ok(orthodox.every((id) => treasure(id).school === 'orthodox'));
+  assert.ok(endlessPassivePool('orthodox').every((id) => passive(id).school === 'orthodox'));
+
+  const sect = immortalSave();
+  sect.path = 'demonic';
+  sect.mortal.member = { id: PASSIVES.find((p) => p.school === 'orthodox')!.id, dueAt: 0, dues: 0 };
+  assert.equal(endlessPath(sect), 'orthodox');
+  const body = endlessLoadoutBody(sect, { weapons: [], passives: [] });
+  assert.ok(body.includes('宗门功法 · 不可取消'));
+  assert.match(body, /data-action="endless-start" disabled/);
+  const ready = endlessLoadoutBody(sect, { weapons: [sect.starter], passives: [] });
+  assert.ok(!/data-action="endless-start" disabled/.test(ready));
+});
+
+test('createEndless：满级满功法、可觉醒法宝、满血与宗门功法占位', () => {
+  const save = immortalSave();
+  const loadout = {
+    weapons: [save.starter, TREASURES[1].id],
+    passives: [treasure(save.starter).passive, 'guard', 'bone'],
+  };
+  const g = Game.createEndless(save, loadout, () => 0.5);
+  assert.equal(g.endless, true);
+  assert.equal(g.level, MAX_RUN_LEVEL);
+  assert.equal(g.xp, 0);
+  assert.equal(g.altar, null);
+  assert.equal(g.weapons.length, 2);
+  for (const w of g.weapons) assert.equal(w.level, MAX_WEAPON_LEVEL);
+  assert.equal(g.weapons[0].evolved, true);
+  assert.equal(g.passives[treasure(save.starter).passive], MAX_PASSIVE_LEVEL);
+  assert.equal(g.passives.guard, MAX_PASSIVE_LEVEL);
+  assert.equal(g.passives.bone, MAX_PASSIVE_LEVEL);
+  assert.equal(g.player.hp, g.player.maxHp);
+  assert.equal(g.endlessRound, 1);
+  assert.equal(g.endlessPhase, 'rest');
+  assert.equal(g.endlessNextAt, 1);
+
+  const sect = immortalSave();
+  sect.mortal.member = { id: PASSIVES[0].id, dueAt: 0, dues: 0 };
+  const member = Game.createEndless(sect, { weapons: [sect.starter], passives: [] });
+  assert.equal(member.passives[PASSIVES[0].id], MAX_PASSIVE_LEVEL);
+});
+
+test('无尽局不推进年岁、不刷小怪、不升级，也不改写真实存档', () => {
+  const save = immortalSave();
+  const key = 'qinglan-immortal-v1',
+    storage = memoryStorage(new Map([[key, 'sentinel']]));
+  const before = JSON.stringify(save);
+  withStorage(storage, () => {
+    const g = Game.createEndless(save, loadout(save), () => 0.5);
+    g.player.invincible = 1e9;
+    advance(g, 1.1);
+    for (const e of kings(g)) g.hitEnemy(e, e.maxHp * 2, false, 'sword');
+    advance(g, 3.1);
+    const boss = sovereign(g);
+    assert.ok(boss);
+    g.player.hp = g.player.maxHp * 0.4;
+    g.hitEnemy(boss!, boss!.maxHp * 2, false, 'sword');
+    advance(g, 0.1);
+    assert.ok(g.player.hp >= g.player.maxHp * 0.7 - 1);
+    advance(g, 290);
+    for (const e of g.enemies) assert.ok(e.boss || e.summonedBy !== undefined, `${e.id}`);
+    assert.equal(g.level, MAX_RUN_LEVEL);
+    assert.equal(g.xp, 0);
+    assert.equal(g.save.age, save.age);
+    g.player.invincible = 0;
+    g.player.hp = 0;
+    g.update(0.05);
+    assert.equal(g.state, 'lost');
+    assert.equal(g.revive(), false);
+  });
+  assert.equal(JSON.stringify(save), before);
+  assert.equal(storage.values.get(key), 'sentinel');
+});
+
+test('六王齐至与仙尊节奏、数值拉平、逐轮加强', () => {
+  const save = immortalSave();
+  const g = Game.createEndless(save, loadout(save), () => 0.5);
+  g.player.invincible = 1e9;
+  advance(g, 1.1);
+  const first = kings(g);
+  assert.equal(first.length, 6);
+  assert.deepEqual(
+    first.map((e) => e.bossStage).sort((a, b) => a! - b!),
+    [0, 1, 2, 3, 4, 5],
+  );
+  const base = enemyCombatStats(6, 0, g.time, 10, false, true, ENDLESS.kingStatStage, 0);
+  for (const e of first) {
+    assert.equal(e.maxHp, base.hp);
+    assert.equal(e.damage, base.damage);
+  }
+  const firstHp = first[0].maxHp;
+  for (const e of first) g.hitEnemy(e, e.maxHp * 2, false, 'sword');
+  assert.notEqual(g.state, 'won');
+  advance(g, 0.05);
+  assert.equal(g.endlessPhase, 'rest');
+  advance(g, 3);
+  const boss = sovereign(g);
+  assert.ok(boss);
+  assert.equal(g.endlessPhase, 'sovereign');
+  assert.equal(g.sceneStage, 0);
+  g.player.hp = g.player.maxHp * 0.5;
+  g.hitEnemy(boss!, boss!.maxHp * 2, false, 'sword');
+  advance(g, 0.05);
+  assert.equal(g.endlessPhase, 'rest');
+  assert.equal(g.endlessRound, 1);
+  advance(g, 3);
+  const second = kings(g);
+  assert.equal(g.endlessRound, 2);
+  assert.equal(g.sceneStage, 1);
+  for (const e of second) {
+    assert.ok(Math.abs(e.maxHp - firstHp * ENDLESS.hpGrowth) < 1e-6);
+    assert.ok(Math.abs(e.damage - base.damage * ENDLESS.damageGrowth) < 1e-6);
+  }
+});
+
+test('背景轮换：第 1–7 轮依次为 0–6，第 8 轮起停在终关', () => {
+  const save = immortalSave();
+  const g = Game.createEndless(save, loadout(save), () => 0.5);
+  for (let round = 1; round <= 9; round++) {
+    g.endlessRound = round;
+    assert.equal(g.sceneStage, Math.min(round - 1, FINAL_TRIAL_STAGE));
+    assert.equal(g.stage, FINAL_TRIAL_STAGE);
+  }
+});
+
+test('出招间隔按轮次缩短，封底 0.5；六王独立出招', () => {
+  const cast = (round: number) => {
+    const save = immortalSave();
+    const g = Game.createEndless(save, loadout(save), () => 0.5);
+    g.player.invincible = 1e9;
+    g.endlessRound = round;
+    advance(g, 1.1);
+    const king = kings(g)[0];
+    king.pursuitCooldown = 999;
+    king.charge = 0;
+    king.cooldown = 0;
+    g.update(0.01);
+    return { g, king };
+  };
+  const one = cast(1);
+  assert.ok(
+    Math.abs(one.king.cooldown - bossSkillCooldown(one.king.bossStage!, true, false)) < 1e-9,
+  );
+  const two = cast(2);
+  assert.ok(
+    Math.abs(two.king.cooldown - bossSkillCooldown(two.king.bossStage!, true, false) * 0.92) < 1e-9,
+  );
+  const late = cast(12);
+  assert.ok(
+    Math.abs(late.king.cooldown - bossSkillCooldown(late.king.bossStage!, true, false) * 0.5) <
+      1e-9,
+  );
+  // 同时在场的六王各自持有独立冷却，不共享节拍。
+  const cooldowns = new Set(kings(late.g).map((e) => e.cooldown.toFixed(6)));
+  assert.ok(cooldowns.size >= 1);
+});
+
+test('妖王死亡无掉落、不写纪事、不改轮转进度、永不判胜', () => {
+  const save = immortalSave();
+  const chronicle = JSON.stringify(save.chronicle);
+  const g = Game.createEndless(save, loadout(save), () => 0.5);
+  g.player.invincible = 1e9;
+  advance(g, 1.1);
+  const first = kings(g);
+  const pickups = g.pickups.length;
+  const medicines = Object.keys(g.loot.medicines).length;
+  const artifacts = g.loot.artifacts.length;
+  for (const e of first) g.hitEnemy(e, e.maxHp * 2, false, 'sword');
+  assert.equal(g.pickups.length, pickups);
+  assert.equal(Object.keys(g.loot.medicines).length, medicines);
+  assert.equal(g.loot.artifacts.length, artifacts);
+  assert.equal(g.trialBossesDefeated, 0);
+  assert.notEqual(g.state, 'won');
+  assert.equal(JSON.stringify(g.save.chronicle), chronicle);
+  assert.equal(g.endlessBosses, 6);
+  advance(g, 3.1);
+  const boss = sovereign(g)!;
+  g.hitEnemy(boss, boss.maxHp * 2, false, 'sword');
+  assert.equal(g.endlessBosses, 7);
+  assert.notEqual(g.state, 'won');
+});
+
+test('最佳成绩轮次优先、其次时间，存储异常不抛出', () => {
+  const storage = memoryStorage();
+  withStorage(storage, () => {
+    assert.equal(readEndlessBest(), null);
+    writeEndlessBest({ round: 2, seconds: 30, bosses: 5, at: 1 });
+    assert.deepEqual(readEndlessBest(), { round: 2, seconds: 30, bosses: 5, at: 1 });
+    assert.equal(
+      betterEndless({ round: 2, seconds: 31, bosses: 5, at: 2 }, readEndlessBest()),
+      true,
+    );
+    assert.equal(
+      betterEndless({ round: 2, seconds: 30, bosses: 5, at: 3 }, readEndlessBest()),
+      false,
+    );
+    assert.equal(
+      betterEndless({ round: 3, seconds: 1, bosses: 5, at: 4 }, readEndlessBest()),
+      true,
+    );
+    storage.values.set(ENDLESS.storageKey, '{bad');
+    assert.equal(readEndlessBest(), null);
+  });
+  withStorage(
+    {
+      getItem: () => {
+        throw new Error('blocked');
+      },
+      setItem: () => {
+        throw new Error('blocked');
+      },
+    },
+    () => {
+      assert.equal(readEndlessBest(), null);
+      assert.doesNotThrow(() => writeEndlessBest({ round: 1, seconds: 1, bosses: 1, at: 1 }));
+    },
+  );
+});

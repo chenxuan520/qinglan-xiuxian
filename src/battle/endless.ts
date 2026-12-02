@@ -1,0 +1,112 @@
+import { PASSIVES, allowsSchool, passive, treasure, type CultivationPath } from '../core/data.ts';
+import type { SaveData } from '../core/progress.ts';
+
+export const ENDLESS = {
+  hpGrowth: 1.25,
+  kingStatStage: 5, // 六王气血与伤害统一取太虚劫灵的终关数值
+  damageGrowth: 1.15,
+  cooldownGrowth: 0.92, // 每轮妖王常规出招间隔乘数
+  cooldownFloor: 0.5, // 出招间隔倍率下限
+  roundDelay: 3, // 六王全灭→仙尊、仙尊→下一轮的间隔（秒）
+  clearHeal: 0.3, // 击败仙尊回复最大气血比例
+  storageKey: 'qinglan-endless-best',
+} as const;
+
+export interface EndlessLoadout {
+  weapons: string[]; // 1–6
+  passives: string[]; // 0–MAX_PASSIVES，不含自动加入的宗门功法
+}
+export interface EndlessRecord {
+  round: number;
+  seconds: number;
+  bosses: number;
+  at: number;
+}
+
+/** 无尽模式采用的修行之道，与 Game 构造默认值一致。 */
+export function endlessPath(save: SaveData): CultivationPath {
+  return save.mortal.member ? passive(save.mortal.member.id).school : save.path;
+}
+
+/** 可选法宝：已拥有且符合修行之道 */
+export function endlessWeaponPool(save: SaveData, path: CultivationPath): string[] {
+  return save.artifacts.filter((id) => allowsSchool(path, treasure(id).school));
+}
+
+/** 可选功法：符合修行之道 */
+export function endlessPassivePool(path: CultivationPath): string[] {
+  return PASSIVES.filter((p) => allowsSchool(path, p.school)).map((p) => p.id);
+}
+
+function storage(): Storage | null {
+  try {
+    return typeof localStorage === 'undefined' ? null : localStorage;
+  } catch {
+    return null;
+  }
+}
+
+/** 读取本机最佳（失败时返回 null，不抛出） */
+export function readEndlessBest(): EndlessRecord | null {
+  try {
+    const raw = storage()?.getItem(ENDLESS.storageKey);
+    if (!raw) return null;
+    const value: unknown = JSON.parse(raw);
+    if (!value || typeof value !== 'object') return null;
+    const record = value as Record<string, unknown>;
+    const number = (v: unknown) =>
+      typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
+    const round = number(record.round),
+      seconds = number(record.seconds),
+      bosses = number(record.bosses),
+      at = number(record.at);
+    if (round === null || seconds === null || bosses === null || at === null) return null;
+    return { round, seconds, bosses, at };
+  } catch {
+    return null;
+  }
+}
+
+/** 轮次优先，其次时间 */
+export function betterEndless(a: EndlessRecord, b: EndlessRecord | null): boolean {
+  if (!b) return true;
+  if (a.round !== b.round) return a.round > b.round;
+  return a.seconds > b.seconds;
+}
+
+export function writeEndlessBest(record: EndlessRecord): void {
+  try {
+    storage()?.setItem(ENDLESS.storageKey, JSON.stringify(record));
+  } catch {
+    // 本机存档不可用时只是不显示最佳，不影响试剑。
+  }
+}
+
+const LOADOUT_KEY = 'qinglan-endless-loadout';
+
+/** 读取上次配装（失败时返回 null，不抛出） */
+export function readEndlessLoadout(): EndlessLoadout | null {
+  try {
+    const raw = storage()?.getItem(LOADOUT_KEY);
+    if (!raw) return null;
+    const value: unknown = JSON.parse(raw);
+    if (!value || typeof value !== 'object') return null;
+    const loadout = value as Record<string, unknown>;
+    const list = (v: unknown) =>
+      Array.isArray(v) && v.every((id) => typeof id === 'string') ? (v as string[]) : null;
+    const weapons = list(loadout.weapons),
+      passives = list(loadout.passives);
+    if (!weapons || !passives) return null;
+    return { weapons, passives };
+  } catch {
+    return null;
+  }
+}
+
+export function writeEndlessLoadout(loadout: EndlessLoadout): void {
+  try {
+    storage()?.setItem(LOADOUT_KEY, JSON.stringify(loadout));
+  } catch {
+    // 记不住配装不影响本局。
+  }
+}

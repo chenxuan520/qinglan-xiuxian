@@ -172,12 +172,14 @@ export function pausePanel(
       (m) =>
         `${m.name} ${formatNumber(Math.max(0, Math.round(save.medicine.active[m.id] - save.age)))}年`,
     );
-    description = `<p class="pause-description compact-pause-info"><span class="compact-pause-summary">${game.encounterName} · ${pathInfo(game.path).name} · <span class="difficulty-name difficulty-${game.difficulty}">${game.tribulation && isExtremeLife(save) ? '极限修行' : DIFFICULTIES[game.difficulty].name}</span> · ${kills}</span><span class="compact-pause-progress">年岁 ${life.age < 1000000 ? life.age.toFixed(1) : formatNumber(life.age)}/${Number.isFinite(life.limit) ? life.limit : '∞'}岁 · ${game.tribulation ? '渡劫暂停计龄' : `${STAGE_YEARS_PER_MINUTE[game.stage]}年/分`} · 永久修为 ${formatNumber(save.cultivation)}</span>${medicines.length ? `<small class="compact-pause-medicines" title="${medicines.join(' · ')}">${medicines.map((text) => `<span>${text}</span>`).join(' ')}</small>` : ''}</p>`;
+    description = game.endless
+      ? `<p class="pause-description compact-pause-info"><span class="compact-pause-summary">${game.encounterName} · ${pathInfo(game.path).name} · ${kills}</span><span class="compact-pause-progress">劫海试剑 · 不计年岁</span></p>`
+      : `<p class="pause-description compact-pause-info"><span class="compact-pause-summary">${game.encounterName} · ${pathInfo(game.path).name} · <span class="difficulty-name difficulty-${game.difficulty}">${game.tribulation && isExtremeLife(save) ? '极限修行' : DIFFICULTIES[game.difficulty].name}</span> · ${kills}</span><span class="compact-pause-progress">年岁 ${life.age < 1000000 ? life.age.toFixed(1) : formatNumber(life.age)}/${Number.isFinite(life.limit) ? life.limit : '∞'}岁 · ${game.tribulation ? '渡劫暂停计龄' : `${STAGE_YEARS_PER_MINUTE[game.stage]}年/分`} · 永久修为 ${formatNumber(save.cultivation)}</span>${medicines.length ? `<small class="compact-pause-medicines" title="${medicines.join(' · ')}">${medicines.map((text) => `<span>${text}</span>`).join(' ')}</small>` : ''}</p>`;
   }
-  const footer = `<button class="primary-button" data-action="resume">继续修行 ${smallIcon('play')}</button><button class="secondary-button" data-action="abandon" ${isExtremeLife(save) ? 'disabled title="极限历练不可主动结束"' : ''}>${game.tribulation ? '放弃渡劫' : abandonConfirm ? '确认结束并结算' : '结束本次历练'}</button>`;
+  const footer = `<button class="primary-button" data-action="resume">继续修行 ${smallIcon('play')}</button><button class="secondary-button" data-action="abandon" ${isExtremeLife(save) ? 'disabled title="极限历练不可主动结束"' : ''}>${game.endless ? (abandonConfirm ? '确认收剑' : '收剑离场') : game.tribulation ? '放弃渡劫' : abandonConfirm ? '确认结束并结算' : '结束本次历练'}</button>`;
   const damage = '<button class="secondary-button" data-action="damage">伤害统计</button>';
   const battle = compact
-    ? `<p class="compact-pause-battle"><span>${runExperience(game)}</span><span>${runWave(game)}</span></p>`
+    ? `<p class="compact-pause-battle"><span>${runExperience(game)}</span><span>${game.endless ? `第 ${game.endlessRound} 轮 · 已击败 ${game.endlessBosses} 位妖王` : runWave(game)}</span></p>`
     : '';
   const actions = compact
     ? `<div class="compact-pause-actions">${autoplayButton(save.autoplay)}${soundControl(save, context?.volumeOpen ?? false, true)}${damage}<button class="secondary-button" data-action="guide">修行指南</button>${fullscreenButton(context?.display.available ?? false, context?.display.active ?? false)}</div><div class="compact-pause-footer">${footer}</div>`
@@ -185,7 +187,7 @@ export function pausePanel(
   return [
     '静心片刻',
     '修行暂歇',
-    `${description}<div class="pause-build">${game.weapons.map((w) => `<span>${icon(w.id, treasure(w.id).color)}<span class="pause-weapon-name">${treasureDisplayName(game.save, w.id, w.evolved)} · ${w.level}重</span>${weaponAffinity(treasure(w.id), game.spiritRoot, game.rootElements, true)}</span>`).join('')}</div>${battle}<p class="panel-note">${isExtremeLife(save) ? '大道无情，生死有命。此战不可退离；未完战斗刷新或关闭页面会回到保存的战况并暂停。' : game.tribulation ? '放弃后此世落幕，可先留存此世，再确认轮回。' : abandonConfirm ? '提前结束将按当前战绩结算收益，本次不会解锁下一秘境。' : '呼吸之间，万念归一。准备好后继续前行。'}</p>${damageNumbersControl(showDamageNumbers)}${actions}`,
+    `${description}<div class="pause-build">${game.weapons.map((w) => `<span>${icon(w.id, treasure(w.id).color)}<span class="pause-weapon-name">${treasureDisplayName(game.save, w.id, w.evolved)} · ${w.level}重</span>${weaponAffinity(treasure(w.id), game.spiritRoot, game.rootElements, true)}</span>`).join('')}</div>${battle}<p class="panel-note">${game.endless ? (abandonConfirm ? '收剑离场后将结束本次试剑并结算成绩。' : '试剑不计年岁，也不带入此世修为与收获。') : isExtremeLife(save) ? '大道无情，生死有命。此战不可退离；未完战斗刷新或关闭页面会回到保存的战况并暂停。' : game.tribulation ? '放弃后此世落幕，可先留存此世，再确认轮回。' : abandonConfirm ? '提前结束将按当前战绩结算收益，本次不会解锁下一秘境。' : '呼吸之间，万念归一。准备好后继续前行。'}</p>${damageNumbersControl(showDamageNumbers)}${actions}`,
   ];
 }
 
