@@ -17,8 +17,8 @@ export const BOSS_MECHANICS = {
   soldierHp: 0.04,
   soldierDamage: 0.65,
   soldierXp: 10,
-  swordWarmup: 0.5,
-  swordWarmupEnraged: 0.3,
+  swordWarmup: 0.4,
+  swordWarmupEnraged: 0.2,
   swordSpeed: 1500,
   swordFlight: 2,
   swordDamage: 2.5,
@@ -161,6 +161,7 @@ export function cloneBossMotion(m: BossMotion): BossMotion {
 }
 
 const LEGACY_MEMORY_WARMUPS = [1, 1.35, 1.7, 2.05, 2.4];
+const LEGACY_SWORD_WARMUPS = [0.5, 0.3];
 export function validMemoryWarmup(warmup: number) {
   return (
     Number.isFinite(warmup) &&
@@ -191,7 +192,7 @@ export function validBossMotion(m: BossMotion, stage: number | undefined) {
       stage === 6 &&
       point(m.direction) &&
       Math.abs(Math.hypot(m.direction.x, m.direction.y) - 1) < 1e-6 &&
-      [BOSS_MECHANICS.swordWarmup, BOSS_MECHANICS.swordWarmupEnraged].some(
+      [BOSS_MECHANICS.swordWarmup, BOSS_MECHANICS.swordWarmupEnraged, ...LEGACY_SWORD_WARMUPS].some(
         (warmup) => Math.abs(m.launchAt - warmup) < 1e-8,
       )
     );

@@ -48,13 +48,15 @@ function advance(g: Game, seconds: number, step = 0.01) {
 
 test('仙尊招式表扩到十招，诛仙一剑在索引 9 且有说明', () => {
   assert.equal(R.swordSpeed, 1500);
+  assert.equal(R.swordWarmup, 0.4);
+  assert.equal(R.swordWarmupEnraged, 0.2);
   assert.equal(bossSkills(6, true).length, 10);
   assert.equal(bossSkills(6, true)[9], '诛仙一剑');
   assert.match(BOSS_SKILL_TEXT['诛仙一剑'], /金线锁定修士方向，片刻后一剑疾飞，伤害极高/);
   for (const stage of [0, 1, 2, 3, 4, 5]) assert.ok(!bossSkills(stage, true).includes('诛仙一剑'));
 });
 
-test('仙尊半血以上预警 0.5 秒、半血后 0.3 秒，飞行 1500 像素每秒并按时消失', () => {
+test('仙尊半血以上预警 0.4 秒、半血后 0.2 秒，飞行 1500 像素每秒并按时消失', () => {
   const full = encounter();
   const shot = cast(full);
   assert.equal(shot.color, SOVEREIGN_GOLD);
@@ -63,7 +65,7 @@ test('仙尊半血以上预警 0.5 秒、半血后 0.3 秒，飞行 1500 像素�
   near(shot.bossMotion.launchAt, R.swordWarmup);
   near(Math.hypot(shot.bossMotion.direction.x, shot.bossMotion.direction.y), 1);
   near(shot.life, R.swordWarmup + R.swordFlight);
-  const waiting = bossShotPose(shot, 0.4);
+  const waiting = bossShotPose(shot, R.swordWarmup - 0.01);
   assert.equal(waiting.active, false);
   near(waiting.x, -300);
   near(waiting.y, 0);
@@ -170,9 +172,22 @@ test('预警中与飞行中的剑可续局，非法剑招运动被拒绝', () =>
   const motion = shot.bossMotion as Extract<BossMotion, { kind: 'sword' }>;
   assert.equal(validBossMotion(motion, 5), false);
   assert.equal(validBossMotion({ ...motion, direction: { x: 2, y: 0 } }, 6), false);
-  assert.equal(validBossMotion({ ...motion, launchAt: 0.4 }, 6), false);
+  assert.equal(validBossMotion({ ...motion, launchAt: 0.45 }, 6), false);
   shot.bossMotion.direction = { x: 2, y: 0 };
   assert.equal(Game.restore(c.g.save, raw), null);
+});
+
+test('旧存档 0.5 / 0.3 秒预警的飞剑仍可通过校验并恢复', () => {
+  for (const launchAt of [0.5, 0.3]) {
+    const c = encounter();
+    cast(c);
+    const raw = JSON.parse(JSON.stringify(c.g.snapshot()));
+    const shot = raw.shots.find((b: { bossMotion?: BossMotion }) => b.bossMotion)!;
+    shot.bossMotion.launchAt = launchAt;
+    shot.life = launchAt + R.swordFlight;
+    assert.ok(validBossMotion(shot.bossMotion, 6));
+    assert.ok(Game.restore(c.g.save, raw), `${launchAt}`);
+  }
 });
 
 test('旧存档九招队列仍可恢复并继续轮转', () => {

@@ -116,7 +116,7 @@ test('引力按原冷却接剑潮与诛仙一剑，飞剑发射时仍在拉扯�
   assert.equal(e.bossSkillQueue, queued);
   near(e.cooldown, interval - 0.01);
   assert.equal(sword.bossMotion?.kind, 'sword');
-  assert.equal(sword.bossMotion.launchAt, 0.3);
+  assert.equal(sword.bossMotion.launchAt, BOSS_MECHANICS.swordWarmupEnraged);
   near(sword.damage, e.damage * BOSS_MECHANICS.swordDamage);
   assert.equal(bossShotPose(sword).active, false);
   const x = g.player.x;
@@ -194,7 +194,7 @@ test('引力之后回血越过半血线，已排定的连招仍用半血后的�
   assert.equal(g.shots.length, 24 + 15 + 1);
   const motion = g.shots.at(-1)!.bossMotion;
   assert.equal(motion?.kind, 'sword');
-  assert.equal(motion.launchAt, 0.3);
+  assert.equal(motion.launchAt, BOSS_MECHANICS.swordWarmupEnraged);
 });
 
 test('续局拒绝非真值、非存活终关仙尊及独立天劫的连招标记', () => {
