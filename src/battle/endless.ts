@@ -38,9 +38,15 @@ export function endlessPassivePool(path: CultivationPath): string[] {
   return PASSIVES.filter((p) => allowsSchool(path, p.school)).map((p) => p.id);
 }
 
-function storage(): Storage | null {
+type EndlessStorage = {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+};
+
+function storage(): EndlessStorage | null {
   try {
-    return typeof localStorage === 'undefined' ? null : localStorage;
+    const value = (globalThis as { localStorage?: EndlessStorage }).localStorage;
+    return value ?? null;
   } catch {
     return null;
   }
