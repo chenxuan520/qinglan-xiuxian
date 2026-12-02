@@ -50,6 +50,7 @@ export const BOSS_SKILL_TEXT: Record<string, string> = {
   踏云雷袭: '蓄力冲刺',
   万劫归一: '随机借用六王招牌招式之一，化为金色',
   天劫审判: '立即沿修士走向连劈三雷',
-  归墟引力: '半血后将修士拉向自身，同时放出<span class="boss-skill-term">雷环</span>',
+  归墟引力:
+    '半血后将修士拉向自身，同时放出<span class="boss-skill-term">雷环</span>；引力未散，剑潮与诛仙一剑已至',
   诛仙一剑: '金线锁定修士方向，片刻后一剑疾飞，伤害极高',
 };

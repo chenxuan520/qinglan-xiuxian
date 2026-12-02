@@ -153,7 +153,7 @@ export interface SaveData {
 }
 export const SAVE_KEY = 'qinglan-immortal-v1';
 // 新增或改变存档字段时递增；页面读到更高版本只读不写，避免旧代码丢弃新字段。
-export const SAVE_SCHEMA = 48;
+export const SAVE_SCHEMA = 49;
 export type SaveReadStatus = 'empty' | 'ok' | 'newer' | 'unreadable';
 function initialStarter(
   elements: ElementId[],
@@ -515,8 +515,9 @@ export function readSave(
     base.tribulations = int(s.tribulations);
     if (typeof s.nextTribulationAge === 'number' && Number.isFinite(s.nextTribulationAge))
       base.nextTribulationAge = Math.max(0, s.nextTribulationAge);
-    // 旧档的天劫原历练快照不保证格式兼容，升级时一并放弃、保留永久进度。
-    base.tribulationReturn = upgrading ? null : (s.tribulationReturn ?? null);
+    // 48 版极限档的原历练只缺可选的连招字段，仍由续局校验确认可恢复。
+    const keepTribulationReturn = !upgrading || (s.schema === 48 && isExtremeLife(base));
+    base.tribulationReturn = keepTribulationReturn ? (s.tribulationReturn ?? null) : null;
     base.spiritRoot = SPIRIT_ROOTS.find((root) => root.id === s.spiritRoot)?.id ?? 'heaven';
     base.rootElements = rootElementsFor(base.spiritRoot, s.rootElements, random);
     if (s.adUsage !== undefined && !validAdUsage(s.adUsage))

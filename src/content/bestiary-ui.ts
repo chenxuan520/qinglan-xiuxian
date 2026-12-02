@@ -138,7 +138,7 @@ export function bestiaryPanel(
       })
       .join(
         '',
-      )}</div><div class="boss-note">${smallIcon('book')} 前六境与终关的六位旧王各有不同的圆阵、弹幕与特色招式，仙尊原六招保留，另有三招招牌技。每轮随机轮换，远离妖王时还会招来追袭。终关旧王出招间隔${bossSkillCooldown(0, true, false)}秒、半血${bossSkillCooldown(0, true, true)}秒；仙尊${bossSkillCooldown(6, true, false)}秒、半血${bossSkillCooldown(6, true, true)}秒，冲锋蓄力0.425秒，仙尊雷袭0.5秒。双王独立施法，危险区可重叠。终关妖王按60秒起每45秒的原定时间登场，同时最多${TRIAL_BOSS_CAP}位；腾出位置时若已到时间立即登场，不再顺延，相邻登场至少间隔3秒，全部击败才通关。</div>`,
+      )}</div><div class="boss-note">${smallIcon('book')} 前六境与终关的六位旧王各有不同的圆阵、弹幕与特色招式，仙尊原六招保留，另有四招招牌技。每轮随机轮换，远离妖王时还会招来追袭。终关旧王出招间隔${bossSkillCooldown(0, true, false)}秒、半血${bossSkillCooldown(0, true, true)}秒；仙尊${bossSkillCooldown(6, true, false)}秒、半血${bossSkillCooldown(6, true, true)}秒，冲锋蓄力0.425秒，仙尊雷袭0.5秒。双王独立施法，危险区可重叠。终关妖王按60秒起每45秒的原定时间登场，同时最多${TRIAL_BOSS_CAP}位；腾出位置时若已到时间立即登场，不再顺延，相邻登场至少间隔3秒，全部击败才通关。</div>`,
     wide: true,
   };
 }

@@ -29,6 +29,8 @@ export interface Enemy extends Point {
   // 绝对战斗时刻；多次劫印各自到期，暂停时随战斗时钟冻结。
   judgements?: number[];
   gravityUntil?: number;
+  /** 归墟引力后待接「天罡剑潮 + 诛仙一剑」连招（仅终关仙尊） */
+  gravityFollowup?: true;
   bossSummon?: BossSummon;
   pursuitCooldown?: number;
   windup?: number;

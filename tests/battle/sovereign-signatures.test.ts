@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { Game } from '../../src/battle/game.ts';
 import { freshSave, SAVE_SCHEMA, readSave, completeTribulation } from '../../src/core/progress.ts';
 import { bossSkills, bossSkillCooldown } from '../../src/battle/boss-skills.ts';
-import { SOVEREIGN_GOLD, bossShotPose } from '../../src/battle/boss-mechanics.ts';
+import { BOSS_MECHANICS, SOVEREIGN_GOLD, bossShotPose } from '../../src/battle/boss-mechanics.ts';
 import { autoplayInput } from '../../src/battle/autoplay.ts';
 import { exportSave, importSave } from '../../src/core/save-transfer.ts';
 import { STAGES } from '../../src/core/data.ts';
@@ -66,6 +66,7 @@ test('仙尊保留原六招，下标6/7/8/9追加四招；半血前引力回退�
     c.e.hp = c.e.maxHp * hp;
     cast(c, 8, 3);
     assert.equal(c.e.gravityUntil, undefined);
+    assert.equal(c.e.gravityFollowup, undefined);
     assert.equal(c.g.shots.length, 0);
     assert.equal(c.g.zones.length, 3);
     assert.equal(c.g.notice, '九天执劫仙尊 · 万劫归一 · 五毒游瘴');
@@ -75,7 +76,156 @@ test('仙尊保留原六招，下标6/7/8/9追加四招；半血前引力回退�
   c.e.hp = c.e.maxHp * 0.499;
   cast(c, 8);
   assert.equal(c.e.gravityUntil, c.g.time + 2);
+  assert.equal(c.e.gravityFollowup, true);
   assert.equal(c.g.shots.length, 24);
+});
+
+function startGravity() {
+  const c = encounter();
+  c.e.hp *= 0.4;
+  c.e.skillStep = 8;
+  c.e.bossSkillQueue = [3, 0, 1, 2, 4, 5, 6, 7, 9];
+  c.e.cooldown = 0;
+  advance(c.g, 0.01);
+  assert.equal(c.e.gravityFollowup, true);
+  return c;
+}
+
+test('引力按原冷却接剑潮与诛仙一剑，飞剑发射时仍在拉扯，保留十招轮转', () => {
+  const { g, e } = startGravity();
+  const interval = bossSkillCooldown(6, true, true);
+  const queued = e.bossSkillQueue;
+  const gravityEnd = e.gravityUntil!;
+  near(e.cooldown, interval);
+  advance(g, interval - 0.01);
+  assert.equal(g.shots.length, 24);
+  assert.equal(e.gravityFollowup, true);
+  advance(g, 0.02);
+  assert.equal(g.shots.length, 40);
+  const tide = g.shots.slice(24, 39);
+  const sword = g.shots[39];
+  tide.forEach((shot, i) => {
+    const angle = (i / 14 - 0.5) * 1.2 * Math.PI;
+    near(shot.vx, Math.cos(angle) * 230 * BOSS_MECHANICS.sovereignShotSpeed);
+    near(shot.vy, Math.sin(angle) * 230 * BOSS_MECHANICS.sovereignShotSpeed);
+    near(shot.damage, e.damage * 0.75);
+  });
+  assert.equal(g.notice, '九天执劫仙尊 · 天罡剑潮 · 诛仙一剑');
+  assert.equal(e.gravityFollowup, undefined);
+  assert.equal(e.skillStep, 3);
+  assert.equal(e.bossSkillQueue, queued);
+  near(e.cooldown, interval - 0.01);
+  assert.equal(sword.bossMotion?.kind, 'sword');
+  assert.equal(sword.bossMotion.launchAt, 0.3);
+  near(sword.damage, e.damage * BOSS_MECHANICS.swordDamage);
+  assert.equal(bossShotPose(sword).active, false);
+  const x = g.player.x;
+  advance(g, 0.3);
+  assert.ok(g.time < gravityEnd && g.player.x < x);
+  assert.equal(bossShotPose(sword).active, true);
+  near(Math.hypot(sword.vx, sword.vy), BOSS_MECHANICS.swordSpeed);
+
+  advance(g, interval - 0.3);
+  assert.equal(g.notice, '九天执劫仙尊 · 天罡剑潮');
+  assert.equal(e.skillStep, 0);
+  const round = [8, 3, e.skillStep];
+  while (e.bossSkillQueue!.length) {
+    g.castBossSkill(e, 1, 0);
+    round.push(e.skillStep!);
+  }
+  assert.deepEqual(
+    round.toSorted((a, b) => a - b),
+    [0, 1, 2, 3, 4, 5, 6, 7, 8, 9],
+  );
+  g.castBossSkill(e, 1, 0);
+  assert.notEqual(e.skillStep, round.at(-1));
+});
+
+test('归墟引力连招续局保留，半途读档仍只触发一次', () => {
+  const c = startGravity();
+  advance(c.g, 0.25);
+  const raw = c.g.snapshot();
+  for (const g of [Game.restore(c.g.save, raw), importSave(exportSave(c.g.save, c.g)).run]) {
+    assert.ok(g);
+    const e = g.boss!;
+    const queue = e.bossSkillQueue;
+    assert.equal(e.gravityFollowup, true);
+    advance(g, 0.5);
+    assert.equal(e.gravityFollowup, true, '续局先暂停');
+    g.resume();
+    advance(g, e.cooldown + 0.01);
+    assert.equal(e.gravityFollowup, undefined);
+    assert.equal(e.bossSkillQueue, queue);
+    const swords = g.shots.filter((b) => b.bossMotion?.kind === 'sword');
+    assert.equal(swords.length, 1);
+    advance(g, e.cooldown + 0.01);
+    assert.equal(g.notice, '九天执劫仙尊 · 天罡剑潮');
+    assert.ok(g.shots.every((b) => b.bossMotion?.kind !== 'sword' || b === swords[0]));
+  }
+  delete raw.enemies[0].gravityFollowup;
+  assert.ok(Game.restore(c.g.save, raw), '旧快照可省略连招字段');
+});
+
+test('连招前距离追袭到期，也必须先在引力期间接剑', () => {
+  const { g, e } = startGravity();
+  e.x = -550;
+  e.pursuitCooldown = 0.1;
+  advance(g, 0.2);
+  assert.equal(e.charge, 0);
+  assert.equal(e.gravityFollowup, true);
+  assert.ok(e.pursuitCooldown < 0);
+  for (let i = 0; i < 40 && e.gravityFollowup; i++) advance(g, 0.01);
+  assert.equal(g.notice, '九天执劫仙尊 · 天罡剑潮 · 诛仙一剑');
+  assert.equal(e.charge, 0);
+  assert.ok(e.gravityUntil! > g.time + BOSS_MECHANICS.swordWarmupEnraged);
+  advance(g, 0.01);
+  assert.ok(e.charge > 0, '距离仍足够远，连招后恢复追袭');
+});
+
+test('引力之后回血越过半血线，已排定的连招仍用半血后的剑招参数', () => {
+  const { g, e } = startGravity();
+  e.hp = e.maxHp * 0.498;
+  e.lastHurtAt = g.time - 3;
+  advance(g, 0.4);
+  assert.ok(e.hp > e.maxHp / 2);
+  assert.equal(e.gravityFollowup, true);
+  advance(g, 0.2);
+  assert.equal(e.gravityFollowup, undefined);
+  assert.equal(g.shots.length, 24 + 15 + 1);
+  const motion = g.shots.at(-1)!.bossMotion;
+  assert.equal(motion?.kind, 'sword');
+  assert.equal(motion.launchAt, 0.3);
+});
+
+test('续局拒绝非真值、非存活终关仙尊及独立天劫的连招标记', () => {
+  const { g } = startGravity();
+  const raw = g.snapshot();
+  assert.ok(Game.restore(g.save, raw));
+  for (const patch of [
+    { gravityFollowup: false },
+    { gravityFollowup: 1 },
+    { gravityFollowup: 'true' },
+    { gravityFollowup: null },
+    { bossStage: 5, bossSkillQueue: undefined },
+    { boss: false, skillStep: undefined, bossSkillQueue: undefined },
+    { dead: true },
+    { hp: 0 },
+    { gravityUntil: undefined },
+    { gravityUntil: raw.time },
+    { gravityUntil: raw.time + 0.05 },
+    { gravityUntil: raw.time + raw.enemies[0].cooldown + 0.1 },
+    { charge: 0.5 },
+  ]) {
+    const bad = structuredClone(raw);
+    Object.assign(bad.enemies[0], patch);
+    assert.equal(Game.restore(g.save, bad), null, JSON.stringify(patch));
+  }
+  const trialSave = { ...g.save, nextTribulationAge: g.save.age };
+  const trial = Game.createTribulation(trialSave, null);
+  const trialSnapshot = trial.snapshot();
+  assert.ok(Game.restore(trialSave, trialSnapshot));
+  trialSnapshot.enemies[0].gravityFollowup = true;
+  assert.equal(Game.restore(trialSave, trialSnapshot), null);
 });
 
 for (let borrowed = 0; borrowed < 6; borrowed++)
@@ -306,6 +456,8 @@ test('审判雷区与引力续局/导入保留剩余时刻，第二环在读档�
     c.e.hp *= 0.4;
     cast(c, 7);
     cast(c, 8);
+    // 此夹具冻结后续施法，只观察引力和审判的续局计时。
+    delete c.e.gravityFollowup;
     advance(c.g, seconds);
     c.g.shots = [];
     c.g.pause();
@@ -332,7 +484,7 @@ test('审判雷区与引力续局/导入保留剩余时刻，第二环在读档�
       assert.equal(e.judgements, undefined);
     }
   }
-  assert.equal(SAVE_SCHEMA, 48);
+  assert.equal(SAVE_SCHEMA, 49);
   const old = freshSave();
   old.schema = SAVE_SCHEMA - 1;
   assert.equal(readSave(JSON.stringify(old)).status, 'ok');
@@ -376,7 +528,13 @@ test('仙尊死亡、寿尽、灼烧及普通战败清除全部计时；旧王�
     c.g.update(0.01);
     assert.equal(c.e.judgements, undefined, ending);
     assert.equal(c.e.gravityUntil, undefined, ending);
+    assert.equal(c.e.gravityFollowup, undefined, ending);
     assert.equal(c.g.gravityBoss, undefined, ending);
+    advance(c.g, bossSkillCooldown(6, true, true) + 0.01);
+    assert.ok(
+      c.g.shots.every((shot) => shot.bossMotion?.kind !== 'sword'),
+      ending,
+    );
   }
   const c = encounter();
   cast(c, 7);
@@ -407,6 +565,8 @@ test('周期天劫中断跨过第二环时保存合法，归来不漏招、不�
   const c = encounter();
   c.e.hp *= 0.4;
   cast(c, 8);
+  // 此夹具冻结后续施法，只统计引力环弹。
+  delete c.e.gravityFollowup;
   advance(c.g, 0.99);
   c.g.shots = [];
   const before = c.g.time;

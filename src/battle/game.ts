@@ -1431,7 +1431,8 @@ export class Game {
           : baseBehavior;
       if (e.boss) {
         e.pursuitCooldown = (e.pursuitCooldown ?? 2.5) - dt;
-        if (d > 330 && e.charge <= 0 && e.pursuitCooldown <= 0) {
+        // 归墟引力后的连招先于距离追袭，否则追袭会重新拉长出招冷却。
+        if (d > 330 && e.charge <= 0 && e.pursuitCooldown <= 0 && !e.gravityFollowup) {
           const stage = e.bossStage ?? this.stage;
           if (stage === 3 || stage === 4) {
             e.pursuitCooldown = bossPursuitCooldown(e.hp < e.maxHp / 2);
@@ -1849,15 +1850,23 @@ export class Game {
   }
   private castBossSkill(e: Enemy, nx: number, ny: number) {
     const stage = e.bossStage ?? this.stage;
-    const selected = e.skillStep ?? 0;
-    const phase = stage === 6 && selected === 8 && e.hp >= e.maxHp / 2 ? 6 : selected;
-    // 旧妖王保留已排定的下一招，再将本轮其余招式打乱。
-    const remaining =
-      e.bossSkillQueue ?? this.shuffleBossSkills(stage).filter((skill) => skill !== selected);
-    const [next, ...queue] = remaining.length ? remaining : this.shuffleBossSkills(stage, selected);
-    e.skillStep = next;
-    e.bossSkillQueue = queue;
     const enraged = e.hp < e.maxHp / 2;
+    const followup = e.gravityFollowup === true;
+    let phase = -1;
+    if (followup) {
+      delete e.gravityFollowup;
+    } else {
+      const selected = e.skillStep ?? 0;
+      phase = stage === FINAL_TRIAL_STAGE && selected === 8 && !enraged ? 6 : selected;
+      // 旧妖王保留已排定的下一招，再将本轮其余招式打乱。
+      const remaining =
+        e.bossSkillQueue ?? this.shuffleBossSkills(stage).filter((skill) => skill !== selected);
+      const [next, ...queue] = remaining.length
+        ? remaining
+        : this.shuffleBossSkills(stage, selected);
+      e.skillStep = next;
+      e.bossSkillQueue = queue;
+    }
     e.cooldown =
       bossSkillCooldown(stage, this.isFinalTrial, enraged) *
       (this.isFinalTrial || this.tribulation
@@ -1884,6 +1893,7 @@ export class Game {
     };
     const ring = (count: number, speed: number) =>
       fan(count, (TAU * (count - 1)) / count, speed, this.time * 0.25);
+    const swordTide = (enragedCast = enraged) => fan(enragedCast ? 15 : 11, Math.PI * 1.2, 230);
     const kinds = ['roots', 'flame', 'frost', 'miasma', 'soul', 'rift', 'thunder'];
     const blast = (x: number, y: number, radius: number, life = 0.5, delay = 1.0) =>
       this.zone(
@@ -1923,6 +1933,13 @@ export class Game {
       }
       return spawned;
     };
+    if (followup) {
+      // 连招由半血后的引力排定，施法间的回血不改变这一组剑招。
+      swordTide(true);
+      this.#zhuxianSword(e, true);
+      this.announce('九天执劫仙尊 · 天罡剑潮 · 诛仙一剑');
+      return;
+    }
     if (stage === FINAL_TRIAL_STAGE && phase >= 6) {
       if (phase === 6) {
         const borrowed = Math.floor(this.random() * 6);
@@ -1950,6 +1967,7 @@ export class Game {
       } else if (phase === 8) {
         e.gravityUntil = this.time + 2;
         this.gravityRing(e);
+        e.gravityFollowup = true;
         this.announce('九天执劫仙尊 · 归墟引力 · 逆着引力走出去');
       } else {
         this.#zhuxianSword(e);
@@ -2088,7 +2106,7 @@ export class Game {
           ringZones(8, 180, 60, 0.5, 0.45);
           blast(p.x, p.y, 80, 0.5, 1.8);
         } else if (phase === 3) {
-          fan(enraged ? 15 : 11, Math.PI * 1.2, 230);
+          swordTide();
         } else if (phase === 4) {
           this.#heavenlySoldiers(e);
         } else {
@@ -2144,7 +2162,7 @@ export class Game {
     this.announce('太虚劫灵 · 周天星轨 · 看箭头，随轨而行');
   }
 
-  #zhuxianSword(e: Enemy) {
+  #zhuxianSword(e: Enemy, enraged = e.hp < e.maxHp / 2) {
     const d = distance(e, this.player) || 1;
     const direction =
       d > 1 ? { x: (this.player.x - e.x) / d, y: (this.player.y - e.y) / d } : { x: 1, y: 0 };
@@ -2155,8 +2173,7 @@ export class Game {
       0,
       e.damage * BOSS_MECHANICS.swordDamage,
     );
-    const launchAt =
-      e.hp < e.maxHp / 2 ? BOSS_MECHANICS.swordWarmupEnraged : BOSS_MECHANICS.swordWarmup;
+    const launchAt = enraged ? BOSS_MECHANICS.swordWarmupEnraged : BOSS_MECHANICS.swordWarmup;
     shot.bossMotion = { kind: 'sword', direction, launchAt };
     shot.life = launchAt + BOSS_MECHANICS.swordFlight;
     shot.radius = 9;
@@ -2229,6 +2246,7 @@ export class Game {
     for (const e of this.enemies) {
       delete e.judgements;
       delete e.gravityUntil;
+      delete e.gravityFollowup;
     }
   }
   private updateSovereignSkills(dt: number) {
@@ -2238,6 +2256,7 @@ export class Game {
       if (e.dead || e.hp <= 0) {
         delete e.judgements;
         delete e.gravityUntil;
+        delete e.gravityFollowup;
         continue;
       }
       if (e.gravityUntil !== undefined) {
@@ -3443,6 +3462,7 @@ export class Game {
   private enemyDeath(e: Enemy, killedByPlayer = false) {
     delete e.judgements;
     delete e.gravityUntil;
+    delete e.gravityFollowup;
     if (e.boss)
       for (const child of this.enemies)
         if (child.bossSummon && child.summonedBy === e.id) child.dead = true;

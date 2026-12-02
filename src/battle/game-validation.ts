@@ -382,7 +382,12 @@ export function validateRunSnapshot(
     )
       return null;
     for (const e of s.enemies) {
-      if (e.judgements === undefined && e.gravityUntil === undefined) continue;
+      if (
+        e.judgements === undefined &&
+        e.gravityUntil === undefined &&
+        e.gravityFollowup === undefined
+      )
+        continue;
       if (
         s.stage !== FINAL_TRIAL_STAGE ||
         s.tribulation ||
@@ -391,6 +396,14 @@ export function validateRunSnapshot(
         e.dead ||
         e.hp <= 0 ||
         s.state === 'lost'
+      )
+        return null;
+      if (
+        e.gravityFollowup !== undefined &&
+        (e.gravityFollowup !== true ||
+          e.charge > 0 ||
+          e.gravityUntil === undefined ||
+          e.gravityUntil <= s.time + Math.max(0, e.cooldown) + BOSS_MECHANICS.swordWarmupEnraged)
       )
         return null;
       if (

@@ -14,7 +14,7 @@ import {
   settleRun,
   realmDamageMultiplier,
 } from '../../src/core/progress.ts';
-import { exportSave, importSave } from '../../src/core/save-transfer.ts';
+import { exportSave, importSave, restoreSavedRun } from '../../src/core/save-transfer.ts';
 
 function immortal(round = 1) {
   const save = freshSave();
@@ -221,6 +221,30 @@ test('独立天劫只有一个首领，原搭配保留，无额外小怪、计�
   assert.deepEqual(imported.save.tribulationReturn, save.tribulationReturn);
   assert.equal(Game.restore(save, { ...g.snapshot(), tribulationStep: 7 }), null);
   assert.throws(() => importSave(exportSave({ ...save, tribulationReturn: { bad: true } }, g)));
+});
+
+test('48 版极限档在渡劫中升级后，可从本地和导入恢复被暂停的原历练', () => {
+  const save = immortal();
+  save.schema = 48;
+  save.lifeMode = 'extreme';
+  const source = new Game(save, 6, 0);
+  source.player.hp -= 30;
+  source.pause();
+  save.tribulationReturn = source.snapshot();
+  const trial = Game.createTribulation(save, source);
+  const local = parseSave(JSON.stringify(save));
+  const imported = importSave(exportSave(save, trial));
+  for (const [migrated, resumedTrial] of [
+    [local, restoreSavedRun(local, trial.snapshot())],
+    [imported.save, imported.run],
+  ] as const) {
+    assert.equal(resumedTrial?.tribulation, 1);
+    assert.ok(completeTribulation(migrated, 1));
+    const restored = Game.restore(migrated, migrated.tribulationReturn);
+    assert.equal(restored?.stage, 6);
+    assert.equal(restored?.state, 'paused');
+    assert.equal(restored.player.maxHp - restored.player.hp, 30);
+  }
 });
 
 test('天劫护盾期间不能跳过招式，每次核心暴露伤害封顶；劫印仅发一次，返回原局不重复结算', () => {

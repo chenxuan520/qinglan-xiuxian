@@ -26,6 +26,14 @@ function encounter(stage: number, arena = stage, seed = 41) {
 }
 
 function cast(g: Game, boss = g.boss!) {
+  if (boss.gravityFollowup) {
+    const phase = boss.skillStep;
+    const queue = boss.bossSkillQueue;
+    g.castBossSkill(boss, 1, 0);
+    assert.equal(g.notice, '九天执劫仙尊 · 天罡剑潮 · 诛仙一剑');
+    assert.equal(boss.skillStep, phase);
+    assert.equal(boss.bossSkillQueue, queue);
+  }
   const stage = boss.bossStage ?? g.stage;
   const phase = boss.skillStep ?? 0;
   g.castBossSkill(boss, 1, 0);

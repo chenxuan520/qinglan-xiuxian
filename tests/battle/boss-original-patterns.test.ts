@@ -253,7 +253,7 @@ test('双王同帧圆阵完整保留，危险区可重叠，不额外增加互�
   assert.equal(other.cooldown, bossSkillCooldown(0, true, false));
 });
 
-test('原三招和新增第四招及仙尊九个抽招位置每轮全部出齐且交界不连用，原冷却及半血强化保留', () => {
+test('各妖王每轮出齐且交界不连用，仙尊引力连招不占轮转，原冷却及半血强化保留', () => {
   for (let origin = 0; origin < 7; origin++)
     for (const enraged of [false, true]) {
       const { g, e } = encounter(origin, 0);
@@ -264,6 +264,14 @@ test('原三招和新增第四招及仙尊九个抽招位置每轮全部出齐�
       for (let round = 0; round < 5; round++) {
         const seen = new Set<number>();
         for (let i = 0; i < count; i++) {
+          if (e.gravityFollowup) {
+            const next = e.skillStep;
+            const queue = e.bossSkillQueue;
+            g.castBossSkill(e, 1, 0);
+            assert.equal(e.skillStep, next);
+            assert.equal(e.bossSkillQueue, queue);
+            assert.equal(e.cooldown, bossSkillCooldown(origin, true, enraged));
+          }
           const phase = e.skillStep!;
           assert.notEqual(phase, previous);
           seen.add(phase);
