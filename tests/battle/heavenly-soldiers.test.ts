@@ -55,8 +55,8 @@ function advance(g: Game, seconds: number) {
 }
 const soldiers = (g: Game) => g.enemies.filter((e) => !e.dead && e.bossSummon?.slot !== undefined);
 
-test('终关仙尊气血为原值的 1.5 倍，其他旧王与倍率表前六项不变', () => {
-  assert.deepEqual(BOSS_COMBAT.trialKingHp, [1, 1, 1.3, 1.4, 1.25, 1.25, 1.5]);
+test('终关仙尊气血为原值的 2 倍，其他旧王与倍率表前六项不变', () => {
+  assert.deepEqual(BOSS_COMBAT.trialKingHp, [1, 1, 1.3, 1.4, 1.25, 1.25, 2]);
   assert.equal(R.soldierHp, 0.04);
   const { e } = trial();
   const base =
@@ -65,7 +65,7 @@ test('终关仙尊气血为原值的 1.5 倍，其他旧王与倍率表前六项
     BOSS_COMBAT.trialHp *
     STAGE_COMBAT_SCALING[6].hp *
     realmDamageMultiplier(STAGE_REALM_STEPS[6]);
-  near(e.maxHp, base * 1.5, 1e-3);
+  near(e.maxHp, base * 2, 1e-3);
 });
 
 test('金阙天兵召出六名阵位天兵，属性与颜色按仙尊换算', () => {
