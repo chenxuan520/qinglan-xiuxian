@@ -2,6 +2,8 @@ import { BOSS_MECHANICS, bossShotPose } from './boss-mechanics.ts';
 import {
   MAX_PASSIVES,
   MAX_WEAPONS,
+  MAX_RUN_LEVEL,
+  xpNeeded,
   MAX_WEAPON_LEVEL,
   MAX_PASSIVE_LEVEL,
   TAU,
@@ -211,9 +213,44 @@ export function autoplayInput(g: Game) {
     : { x: 1, y: 0 };
   return steer(direction, away);
 }
+// 已在飞来的灵气也算入本次升级，避免为多余的结晶绕路。
+function nearbyLevelUpGem(
+  g: Game,
+  nearest: Game['pickups'][number],
+  distanceSquared: number,
+  stats: Game['stats'],
+) {
+  const threshold = xpNeeded(g.level);
+  if (g.xp + nearest.value * stats.xp >= threshold) return nearest;
+  const incoming = g.pickups.filter((item) => item.pull && item.kind === 'xp');
+  // 先算预计先到账的近处结晶。倍率为小数时，逐颗入账的舍入顺序会影响临界等级。
+  const distanceToPlayer = (point: Point) =>
+    (point.x - g.player.x) ** 2 + (point.y - g.player.y) ** 2;
+  incoming.sort((a, b) => distanceToPlayer(a) - distanceToPlayer(b));
+  let expectedXp = g.xp;
+  for (const gem of incoming) expectedXp += gem.value * stats.xp;
+  if (expectedXp + nearest.value * stats.xp >= threshold) return nearest;
+
+  const reach = Math.min(
+    Math.sqrt(distanceSquared) + stats.speed * 0.35,
+    stats.magnet + stats.speed * 0.75,
+  );
+  let best = nearest;
+  let bestDistance = reach * reach;
+  for (const item of g.pickups) {
+    if (item.pull || item.kind !== 'xp' || expectedXp + item.value * stats.xp < threshold) continue;
+    const d = distanceToPlayer(item);
+    if (d <= bestDistance) {
+      best = item;
+      bestDistance = d;
+    }
+  }
+  return best;
+}
 function autoplayDirection(g: Game) {
   if (g.immobilized > 0) return { x: 0, y: 0 };
   const p = g.player;
+  const stats = g.stats;
   let dx = 0,
     dy = 0;
   let nearest: Game['pickups'][number] | undefined;
@@ -226,6 +263,14 @@ function autoplayDirection(g: Game) {
       nearestDistance = d;
     }
   }
+  if (
+    g.stage < 2 &&
+    !g.tribulation &&
+    !g.bossSpawned &&
+    nearest?.kind === 'xp' &&
+    g.level < MAX_RUN_LEVEL
+  )
+    nearest = nearbyLevelUpGem(g, nearest, nearestDistance, stats);
   // 可见魂线指出控魂者；经验近在身边时先拾取，不为追主魂穿越整幅地图。
   const owner =
     g.stage === 4 && nearestDistance > 120 ** 2
@@ -316,7 +361,7 @@ function autoplayDirection(g: Game) {
       !e.dead &&
       e.charge > 0,
   );
-  const speed = g.stats.speed;
+  const speed = stats.speed;
   const zones = g.zones.filter(
     (z) =>
       z.hostile &&
