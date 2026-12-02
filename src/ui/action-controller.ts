@@ -11,6 +11,7 @@ import type { executeAuctionTrade } from '../market/auction-ui.ts';
 import {
   beginEndless,
   openEndlessPanel,
+  setEndlessStart,
   showSectService,
   showTownArrival,
   toggleEndlessPassive,
@@ -203,6 +204,7 @@ export interface ActionShell {
   difficulty: number;
   endlessWeapons: string[];
   endlessPassives: string[];
+  endlessStart: number;
   readonly document: Document;
   readonly downloadJson: (text: string, name: string) => void;
   readonly endLifetime: () => boolean;
@@ -508,6 +510,10 @@ function handleEndless(shell: ActionShell, action: string, id?: string): boolean
   }
   if (action === 'endless-passive') {
     toggleEndlessPassive(shell, id ?? '');
+    return true;
+  }
+  if (action === 'endless-start-round') {
+    setEndlessStart(shell, Number(id ?? 1));
     return true;
   }
   if (action === 'endless-start') {

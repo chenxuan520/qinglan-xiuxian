@@ -552,9 +552,11 @@ export function renderPanel(shell: ActionShell) {
       endlessAvailable: endlessOpen(shell)
         ? shell.game && !shell.settled
           ? 'busy'
-          : shell.tribulationDue(shell.save)
-            ? 'tribulation'
-            : 'open'
+          : shell.pendingRun
+            ? 'busy'
+            : shell.tribulationDue(shell.save)
+              ? 'tribulation'
+              : 'open'
         : 'hidden',
     });
     shell.panelFrame(view.title, view.subtitle, view.body, view.wide);
@@ -1193,23 +1195,51 @@ export function endlessLoadoutBody(save: SaveData, selection: EndlessLoadout): s
     .join('');
   const best = readEndlessBest();
   const bestLine = best
-    ? `<p class="panel-note">本机最佳 · 第 ${best.round} 轮 · ${formatTime(best.seconds)} · ${best.bosses} 位妖王</p>`
+    ? `<p class="panel-note">本机最佳 · 第 ${best.round} 轮 · ${formatTime(best.seconds)} · ${best.bosses} 位妖王${best.start && best.start > 1 ? ` · 自第 ${best.start} 轮起` : ''}</p>`
     : '';
-  return `<p class="panel-note">成仙之后的练兵场。自选已得法宝与功法，满级入阵，只与妖王相搏，看能撑到第几轮。不计年岁，不得修为，不改此世分毫。</p><h3 class="guide-subheading">法宝 ${chosenWeapons.length} / 6</h3><div class="collection-grid">${weaponCards || '<p class="panel-note">本世尚未收藏可用法宝。</p>'}</div><h3 class="guide-subheading">功法 ${totalPassives} / ${MAX_PASSIVES}</h3><div class="collection-grid">${memberCard}${passiveCards}</div>${bestLine}<div class="result-actions"><button class="primary-button" data-action="endless-start" ${chosenWeapons.length ? '' : 'disabled'}>入阵</button></div>`;
+  const start = best && best.round >= 2 && selection.start === best.round ? best.round : 1;
+  const startChoice =
+    best && best.round >= 2
+      ? `<h3 class="guide-subheading">起始轮次</h3><div class="choice-row"><button class="secondary-button ${start === 1 ? 'selected' : ''}" data-action="endless-start-round" data-round="1" data-id="1" aria-pressed="${start === 1}">从第 1 轮</button><button class="secondary-button ${start === best.round ? 'selected' : ''}" data-action="endless-start-round" data-round="${best.round}" data-id="${best.round}" aria-pressed="${start === best.round}">从第 ${best.round} 轮</button></div>`
+      : '';
+  return `<p class="panel-note">成仙之后的练兵场。自选已得法宝与功法，满级入阵，只与妖王相搏，看能撑到第几轮。不计年岁，不得修为，不改此世分毫。</p><h3 class="guide-subheading">法宝 ${chosenWeapons.length} / 6</h3><div class="collection-grid endless-grid">${weaponCards || '<p class="panel-note">本世尚未收藏可用法宝。</p>'}</div><h3 class="guide-subheading">功法 ${totalPassives} / ${MAX_PASSIVES}</h3><div class="collection-grid endless-grid">${memberCard}${passiveCards}</div>${bestLine}${startChoice}<div class="result-actions"><button class="primary-button" data-action="endless-start" ${chosenWeapons.length ? '' : 'disabled'}>入阵</button></div>`;
 }
 
 function renderEndlessLoadout(shell: ActionShell) {
   const body = endlessLoadoutBody(shell.save, {
     weapons: shell.endlessWeapons,
     passives: shell.endlessPassives,
+    start: shell.endlessStart,
   });
   panelFrame(shell, '劫海试剑', '择器入劫', body, true);
+}
+
+function renderEndlessKeepingGridScroll(shell: ActionShell) {
+  const scrolls = [...shell.modal.querySelectorAll<HTMLElement>('.endless-grid')].map(
+    (grid) => grid.scrollTop,
+  );
+  shell.renderPanel();
+  [...shell.modal.querySelectorAll<HTMLElement>('.endless-grid')].forEach((grid, i) => {
+    grid.scrollTop = scrolls[i] ?? 0;
+  });
+}
+
+export function setEndlessStart(shell: ActionShell, round: number) {
+  if (shell.panel !== 'endless') return;
+  const best = readEndlessBest();
+  if (round !== 1 && (!best || best.round < 2 || round !== best.round)) return;
+  shell.endlessStart = round;
+  renderEndlessKeepingGridScroll(shell);
 }
 
 /** 从藏器阁入口打开配装面板，并预选上次仍可用的配装。 */
 export function openEndlessPanel(shell: ActionShell) {
   if (!endlessOpen(shell)) return;
   if (shell.game && !shell.settled) {
+    shell.toast('尚有历练未了');
+    return;
+  }
+  if (shell.pendingRun) {
     shell.toast('尚有历练未了');
     return;
   }
@@ -1228,6 +1258,8 @@ export function openEndlessPanel(shell: ActionShell) {
   shell.endlessPassives = (stored?.passives ?? [])
     .filter((id) => passivePool.includes(id) && id !== member)
     .slice(0, Math.max(0, MAX_PASSIVES - (member ? 1 : 0)));
+  const best = readEndlessBest();
+  shell.endlessStart = best && best.round >= 2 && stored?.start === best.round ? best.round : 1;
   shell.panel = 'endless';
   shell.renderPanel();
 }
@@ -1238,7 +1270,7 @@ export function toggleEndlessWeapon(shell: ActionShell, id: string) {
   const selected = shell.endlessWeapons;
   if (selected.includes(id)) shell.endlessWeapons = selected.filter((wid) => wid !== id);
   else if (selected.length < 6) shell.endlessWeapons = [...selected, id];
-  shell.renderPanel();
+  renderEndlessKeepingGridScroll(shell);
 }
 
 export function toggleEndlessPassive(shell: ActionShell, id: string) {
@@ -1250,7 +1282,7 @@ export function toggleEndlessPassive(shell: ActionShell, id: string) {
   if (selected.includes(id)) shell.endlessPassives = selected.filter((pid) => pid !== id);
   else if (selected.length + (member ? 1 : 0) < MAX_PASSIVES)
     shell.endlessPassives = [...selected, id];
-  shell.renderPanel();
+  renderEndlessKeepingGridScroll(shell);
 }
 
 function enterEndless(shell: ActionShell, loadout: EndlessLoadout) {
@@ -1275,16 +1307,25 @@ function enterEndless(shell: ActionShell, loadout: EndlessLoadout) {
 export function beginEndless(shell: ActionShell) {
   if (!endlessOpen(shell)) return;
   if (shell.game && !shell.settled) return;
+  if (shell.pendingRun) return;
   if (shell.tribulationDue(shell.save)) return;
   const path = endlessPath(shell.save);
   const weaponPool = endlessWeaponPool(shell.save, path);
   const passivePool = endlessPassivePool(path);
   const member = shell.save.mortal.member?.id;
+  const best = readEndlessBest();
+  const start =
+    shell.endlessStart === 1
+      ? 1
+      : best && best.round >= 2 && shell.endlessStart === best.round
+        ? best.round
+        : 1;
   const loadout: EndlessLoadout = {
     weapons: shell.endlessWeapons.filter((id) => weaponPool.includes(id)).slice(0, 6),
     passives: shell.endlessPassives
       .filter((id) => passivePool.includes(id) && id !== member)
       .slice(0, Math.max(0, MAX_PASSIVES - (member ? 1 : 0))),
+    start,
   };
   if (!loadout.weapons.length) {
     shell.toast('至少选择一件法宝');

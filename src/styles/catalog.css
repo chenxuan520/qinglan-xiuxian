@@ -723,13 +723,20 @@
   text-align: center;
 }
 .endless-entry .text-link {
-  min-height: 32px;
-  padding: 6px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 36px;
+  padding: 6px 14px;
   background: none;
   border: 0;
   color: inherit;
   font: inherit;
   cursor: pointer;
+}
+.endless-entry .text-link svg {
+  flex: 0 0 auto;
+  display: block;
 }
 .endless-entry .text-link:hover {
   color: var(--gold);
@@ -737,4 +744,36 @@
 .endless-entry .text-link:disabled {
   cursor: default;
   opacity: 0.5;
+}
+.choice-row {
+  display: flex;
+  gap: 10px;
+  margin: 8px 0 14px;
+}
+.choice-row .secondary-button {
+  flex: 1;
+}
+.choice-row .secondary-button.selected {
+  border-color: #b0c9a7;
+  background: #aac8aa1c;
+  color: #e1dbb2;
+}
+@media (max-width: 640px) {
+  .collection-grid.endless-grid {
+    max-height: 30vh;
+    padding-right: 4px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+@media (max-width: 380px) {
+  .collection-grid.endless-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .choice-row .secondary-button {
+    padding: 10px 6px;
+    font-size: 11px;
+    letter-spacing: 0;
+    white-space: nowrap;
+  }
 }

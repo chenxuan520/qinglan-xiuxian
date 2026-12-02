@@ -381,7 +381,8 @@ let panel = '',
   selectedTreasure = save.starter,
   settled = false;
 let endlessWeapons: string[] = [],
-  endlessPassives: string[] = [];
+  endlessPassives: string[] = [],
+  endlessStart = 1;
 let journeyCardReturn:
   | 'chronicle'
   | 'lifespan-farewell'
@@ -476,6 +477,7 @@ setResourceRefreshWarning(() =>
 // 只在存档仍是本页上次读写的内容时写入，其他窗口写过后本页停止保存。
 function writeSave(data: SaveData, run: Game | null, reset = false) {
   if (saveLock) throw new Error('存档已停止写入');
+  if (run?.endless) run = null; // 无尽试剑不进入续局
   if (localStorage.getItem(SAVE_KEY) !== lastSaveText) {
     lockStaleSave();
     throw new Error('存档已在其他窗口更新');
@@ -1481,13 +1483,15 @@ function renderEndlessResult() {
     seconds: game.time,
     bosses: game.endlessBosses,
     at: Date.now(),
+    start: game.endlessStart,
   };
   const best = readEndlessBest();
   const isNew = betterEndless(record, best);
   if (isNew) writeEndlessBest(record);
   const shown = isNew || !best ? record : best;
+  const started = (shown.start ?? 1) > 1 ? ` · 自第 ${shown.start} 轮起` : '';
   panel = 'endless-result';
-  modal.innerHTML = `<div class="modal-backdrop"><section class="result-panel" role="dialog" aria-modal="true" aria-label="劫海试剑结算"><div class="eyebrow">劫海试剑</div><h2>剑止于此</h2><p>到达第 ${record.round} 轮 · 坚持 ${formatTime(record.seconds)} · 击败妖王 ${record.bosses} 位</p>${isNew ? '<p class="boss-reward">新纪录</p>' : ''}<p class="panel-note">本机最佳 · 第 ${shown.round} 轮 · ${formatTime(shown.seconds)} · ${shown.bosses} 位妖王</p><div class="result-actions"><button class="primary-button" data-action="endless-retry">再试一次</button><button class="secondary-button" data-action="endless-exit">返回</button></div></section></div>`;
+  modal.innerHTML = `<div class="modal-backdrop"><section class="result-panel" role="dialog" aria-modal="true" aria-label="劫海试剑结算"><div class="eyebrow">劫海试剑</div><h2>剑止于此</h2><p>到达第 ${record.round} 轮 · 坚持 ${formatTime(record.seconds)} · 击败妖王 ${record.bosses} 位${(record.start ?? 1) > 1 ? ` · 自第 ${record.start} 轮起` : ''}</p>${isNew ? '<p class="boss-reward">新纪录</p>' : ''}<p class="panel-note">本机最佳 · 第 ${shown.round} 轮 · ${formatTime(shown.seconds)} · ${shown.bosses} 位妖王${started}</p><div class="result-actions"><button class="primary-button" data-action="endless-retry">再试一次</button><button class="secondary-button" data-action="endless-exit">返回</button></div></section></div>`;
   modal.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
 }
 function showReviveAd() {
@@ -1870,6 +1874,8 @@ function shellBindings(): ActionShell {
     set endlessWeapons(next) { endlessWeapons = next; },
     get endlessPassives() { return endlessPassives; },
     set endlessPassives(next) { endlessPassives = next; },
+    get endlessStart() { return endlessStart; },
+    set endlessStart(next) { endlessStart = next; },
     get document() { return document; },
     get downloadJson() { return downloadJson; },
     get endLifetime() { return endLifetime; },

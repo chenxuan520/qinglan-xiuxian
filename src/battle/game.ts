@@ -216,6 +216,7 @@ export class Game {
   altarHealthScale: 1 | 0.8 = 1;
   endless = false;
   endlessRound = 0;
+  endlessStart = 1;
   endlessPhase: 'kings' | 'sovereign' | 'rest' = 'rest';
   endlessNextAt = 0;
   endlessBosses = 0;
@@ -421,12 +422,15 @@ export class Game {
     for (const w of g.weapons) if (g.canEvolve(w.id)) w.evolved = true;
     g.player.maxHp = g.#maximumHealth();
     g.player.hp = g.player.maxHp;
-    g.endlessRound = 1;
+    const start = Math.max(1, Math.floor(loadout.start ?? 1));
+    g.endlessRound = start;
+    g.endlessStart = start;
     g.endlessWave = 0;
     g.endlessNext = 'kings';
     g.endlessPhase = 'rest';
     g.endlessNextAt = 1;
-    g.announce('劫海试剑 · 第 1 轮');
+    g.nextTrialBossAt = Number.POSITIVE_INFINITY; // 无尽模式不走终关的定时妖王预告
+    g.announce(`劫海试剑 · 第 ${start} 轮`);
     return g;
   }
   get remaining() {
@@ -1315,7 +1319,8 @@ export class Game {
       return;
     }
     if (!this.enemies.some((e) => e.boss && !e.dead)) {
-      this.heal(this.player.maxHp * ENDLESS.clearHeal);
+      // 每轮打完直接回满，不受治疗增减效果影响。
+      this.player.hp = this.player.maxHp;
       this.endlessPhase = 'rest';
       this.endlessNext = 'kings';
       this.endlessNextAt = this.time + ENDLESS.roundDelay;
@@ -3582,6 +3587,8 @@ export class Game {
     delete e.judgements;
     delete e.gravityUntil;
     delete e.gravityFollowup;
+    if (this.endless && e.boss)
+      for (const child of this.enemies) if (child.summonedBy === e.id) child.dead = true;
     if (e.boss)
       for (const child of this.enemies)
         if (child.bossSummon && child.summonedBy === e.id) child.dead = true;

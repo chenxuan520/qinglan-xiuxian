@@ -8,19 +8,20 @@ export const ENDLESS = {
   cooldownGrowth: 0.92, // 每轮妖王常规出招间隔乘数
   cooldownFloor: 0.5, // 出招间隔倍率下限
   roundDelay: 3, // 六王全灭→仙尊、仙尊→下一轮的间隔（秒）
-  clearHeal: 0.3, // 击败仙尊回复最大气血比例
   storageKey: 'qinglan-endless-best',
 } as const;
 
 export interface EndlessLoadout {
   weapons: string[]; // 1–6
   passives: string[]; // 0–MAX_PASSIVES，不含自动加入的宗门功法
+  start?: number; // 起始轮次，缺省 1
 }
 export interface EndlessRecord {
   round: number;
   seconds: number;
   bosses: number;
   at: number;
+  start?: number; // 起始轮次，缺省 1
 }
 
 /** 无尽模式采用的修行之道，与 Game 构造默认值一致。 */
@@ -52,6 +53,10 @@ function storage(): EndlessStorage | null {
   }
 }
 
+function startRound(value: unknown): number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : 1;
+}
+
 /** 读取本机最佳（失败时返回 null，不抛出） */
 export function readEndlessBest(): EndlessRecord | null {
   try {
@@ -67,7 +72,7 @@ export function readEndlessBest(): EndlessRecord | null {
       bosses = number(record.bosses),
       at = number(record.at);
     if (round === null || seconds === null || bosses === null || at === null) return null;
-    return { round, seconds, bosses, at };
+    return { round, seconds, bosses, at, start: startRound(record.start) };
   } catch {
     return null;
   }
@@ -103,7 +108,7 @@ export function readEndlessLoadout(): EndlessLoadout | null {
     const weapons = list(loadout.weapons),
       passives = list(loadout.passives);
     if (!weapons || !passives) return null;
-    return { weapons, passives };
+    return { weapons, passives, start: startRound(loadout.start) };
   } catch {
     return null;
   }

@@ -8,10 +8,12 @@ import {
   endlessPath,
   endlessWeaponPool,
   readEndlessBest,
+  readEndlessLoadout,
   writeEndlessBest,
+  writeEndlessLoadout,
   type EndlessLoadout,
 } from '../../src/battle/endless.ts';
-import { endlessLoadoutBody } from '../../src/battle/scene-flow.ts';
+import { beginEndless, endlessLoadoutBody, setEndlessStart } from '../../src/battle/scene-flow.ts';
 import { enemyCombatStats } from '../../src/battle/enemy-stats.ts';
 import { bossSkillCooldown } from '../../src/battle/boss-skills.ts';
 import { catalogPanel } from '../../src/content/catalog-ui.ts';
@@ -26,7 +28,8 @@ import {
   passive,
   treasure,
 } from '../../src/core/data.ts';
-import { freshSave, type SaveData } from '../../src/core/progress.ts';
+import { freshSave, realmInfo, tribulationDue, type SaveData } from '../../src/core/progress.ts';
+import type { ActionShell } from '../../src/ui/action-controller.ts';
 
 function immortalSave(): SaveData {
   const save = freshSave();
@@ -138,11 +141,142 @@ test('createEndless：满级满功法、可觉醒法宝、满血与宗门功法�
   assert.equal(g.endlessRound, 1);
   assert.equal(g.endlessPhase, 'rest');
   assert.equal(g.endlessNextAt, 1);
+  assert.equal(g.nextTrialBossAt, Number.POSITIVE_INFINITY);
 
   const sect = immortalSave();
   sect.mortal.member = { id: PASSIVES[0].id, dueAt: 0, dues: 0 };
   const member = Game.createEndless(sect, { weapons: [sect.starter], passives: [] });
   assert.equal(member.passives[PASSIVES[0].id], MAX_PASSIVE_LEVEL);
+});
+
+test('从最佳轮次开局：轮次、背景、数值与下一轮衔接', () => {
+  const save = immortalSave();
+  const g = Game.createEndless(save, { ...loadout(save), start: 5 }, () => 0.5);
+  assert.equal(g.endlessRound, 5);
+  assert.equal(g.endlessStart, 5);
+  assert.equal(g.sceneStage, 4);
+  assert.equal(g.player.hp, g.player.maxHp);
+  assert.match(g.notice, /第 5 轮/);
+  g.player.invincible = 1e9;
+  advance(g, 1.1);
+  const base = enemyCombatStats(6, 0, g.time, 10, false, true, ENDLESS.kingStatStage, 0);
+  const king = kings(g)[0];
+  assert.ok(Math.abs(king.maxHp - base.hp * ENDLESS.hpGrowth ** 4) < 1e-6);
+  assert.ok(Math.abs(king.damage - base.damage * ENDLESS.damageGrowth ** 4) < 1e-6);
+  king.pursuitCooldown = 999;
+  king.charge = 0;
+  king.cooldown = 0;
+  g.update(0.01);
+  const factor = Math.max(ENDLESS.cooldownFloor, ENDLESS.cooldownGrowth ** 4);
+  assert.ok(
+    Math.abs(king.cooldown - bossSkillCooldown(king.bossStage!, true, false) * factor) < 1e-9,
+  );
+  for (const e of kings(g)) g.hitEnemy(e, e.maxHp * 2, false, 'sword');
+  advance(g, 3.1);
+  const boss = sovereign(g);
+  assert.ok(boss);
+  g.hitEnemy(boss!, boss!.maxHp * 2, false, 'sword');
+  advance(g, 3.1);
+  assert.equal(g.endlessRound, 6);
+  assert.equal(g.sceneStage, 5);
+});
+
+test('起始轮次只在最佳达到第 2 轮以上时显示并记住选择', () => {
+  const save = immortalSave();
+  const selection = { weapons: [save.starter], passives: [] };
+  withStorage(memoryStorage(), () => {
+    assert.ok(!endlessLoadoutBody(save, selection).includes('起始轮次'));
+    writeEndlessBest({ round: 1, seconds: 9, bosses: 1, at: 1 });
+    assert.ok(!endlessLoadoutBody(save, selection).includes('起始轮次'));
+    writeEndlessBest({ round: 5, seconds: 9, bosses: 2, at: 1 });
+    const body = endlessLoadoutBody(save, { ...selection, start: 1 });
+    assert.ok(body.includes('起始轮次'));
+    assert.ok(body.includes('从第 1 轮'));
+    assert.ok(body.includes('从第 5 轮'));
+    assert.match(body, /data-round="1"[^>]*aria-pressed="true"/);
+    const fromBest = endlessLoadoutBody(save, { ...selection, start: 5 });
+    assert.match(fromBest, /data-round="5"[^>]*aria-pressed="true"/);
+  });
+});
+
+test('setEndlessStart 只接受第 1 轮或当前最佳轮次', () => {
+  withStorage(memoryStorage(), () => {
+    writeEndlessBest({ round: 5, seconds: 9, bosses: 2, at: 1 });
+    const shell = {
+      panel: 'endless',
+      endlessStart: 1,
+      rendered: 0,
+      modal: { querySelectorAll: () => [] },
+      renderPanel() {
+        this.rendered++;
+      },
+    } as unknown as ActionShell & { rendered: number };
+    setEndlessStart(shell, 4);
+    assert.equal(shell.endlessStart, 1);
+    setEndlessStart(shell, 5);
+    assert.equal(shell.endlessStart, 5);
+    setEndlessStart(shell, 1);
+    assert.equal(shell.endlessStart, 1);
+    assert.equal(shell.rendered, 2);
+  });
+});
+
+test('beginEndless 在起始轮次非法时回退第 1 轮，合法时按最佳轮次开局', () => {
+  const save = immortalSave();
+  const makeShell = (start: number) =>
+    ({
+      save,
+      game: null,
+      settled: false,
+      realmInfo,
+      tribulationDue,
+      FINAL_TRIAL_STAGE,
+      endlessWeapons: [save.starter],
+      endlessPassives: [],
+      endlessStart: start,
+      ensureScene: () => true,
+      Game,
+      gameEvent: () => {},
+      battleHud: { reset() {} },
+      frameRate: { reset() {} },
+      clearInput() {},
+      renderHud() {},
+      toast() {},
+      modal: { innerHTML: '' },
+      saveLock: null,
+    }) as unknown as ActionShell;
+  const storage = memoryStorage();
+  withStorage(storage, () => {
+    const fallback = makeShell(99);
+    beginEndless(fallback);
+    assert.equal(fallback.game?.endlessRound, 1);
+    assert.equal(fallback.game?.endlessStart, 1);
+    writeEndlessBest({ round: 5, seconds: 9, bosses: 2, at: 1 });
+    const fromBest = makeShell(5);
+    beginEndless(fromBest);
+    assert.equal(fromBest.game?.endlessRound, 5);
+    assert.equal(fromBest.game?.endlessStart, 5);
+  });
+});
+
+test('成绩与配装记录保存起始轮次，旧记录缺省为 1', () => {
+  const storage = memoryStorage();
+  withStorage(storage, () => {
+    writeEndlessBest({ round: 7, seconds: 100, bosses: 20, at: 1, start: 5 });
+    assert.equal(readEndlessBest()?.start, 5);
+    storage.values.set(
+      ENDLESS.storageKey,
+      JSON.stringify({ round: 2, seconds: 10, bosses: 3, at: 1 }),
+    );
+    assert.equal(readEndlessBest()?.start, 1);
+    writeEndlessLoadout({ weapons: ['sword'], passives: [], start: 5 });
+    assert.equal(readEndlessLoadout()?.start, 5);
+    storage.values.set(
+      'qinglan-endless-loadout',
+      JSON.stringify({ weapons: ['sword'], passives: [], start: 2.5 }),
+    );
+    assert.equal(readEndlessLoadout()?.start, 1);
+  });
 });
 
 test('无尽局不推进年岁、不刷小怪、不升级，也不改写真实存档', () => {
@@ -158,10 +292,10 @@ test('无尽局不推进年岁、不刷小怪、不升级，也不改写真实�
     advance(g, 3.1);
     const boss = sovereign(g);
     assert.ok(boss);
-    g.player.hp = g.player.maxHp * 0.4;
+    g.player.hp = g.player.maxHp * 0.1;
     g.hitEnemy(boss!, boss!.maxHp * 2, false, 'sword');
     advance(g, 0.1);
-    assert.ok(g.player.hp >= g.player.maxHp * 0.7 - 1);
+    assert.equal(g.player.hp, g.player.maxHp);
     advance(g, 290);
     for (const e of g.enemies) assert.ok(e.boss || e.summonedBy !== undefined, `${e.id}`);
     assert.equal(g.level, MAX_RUN_LEVEL);
@@ -216,6 +350,34 @@ test('六王齐至与仙尊节奏、数值拉平、逐轮加强', () => {
     assert.ok(Math.abs(e.maxHp - firstHp * ENDLESS.hpGrowth) < 1e-6);
     assert.ok(Math.abs(e.damage - base.damage * ENDLESS.damageGrowth) < 1e-6);
   }
+});
+
+test('无尽模式妖王死亡会清掉其召唤物，避免跨轮残留', () => {
+  const save = immortalSave();
+  const g = Game.createEndless(save, loadout(save), () => 0.5);
+  g.player.invincible = 1e9;
+  advance(g, 1.1);
+  const king = kings(g)[0];
+  const minion = g.spawnEnemy(24, true, false, { x: 0, y: 0 });
+  minion.summonedBy = king.id;
+  g.hitEnemy(king, king.maxHp * 2, false, 'sword');
+  assert.equal(minion.dead, true);
+});
+
+test('击败本轮仙尊后气血直接回满', () => {
+  const save = immortalSave();
+  const g = Game.createEndless(save, loadout(save), () => 0.5);
+  g.player.invincible = 1e9;
+  advance(g, 1.1);
+  for (const e of kings(g)) g.hitEnemy(e, e.maxHp * 2, false, 'sword');
+  advance(g, 3.1);
+  const boss = sovereign(g);
+  assert.ok(boss);
+  g.player.hp = g.player.maxHp * 0.1;
+  g.hitEnemy(boss!, boss!.maxHp * 2, false, 'sword');
+  advance(g, 0.05);
+  assert.equal(g.player.hp, g.player.maxHp);
+  assert.equal(g.endlessPhase, 'rest');
 });
 
 test('背景轮换：第 1–7 轮依次为 0–6，第 8 轮起停在终关', () => {
@@ -290,7 +452,7 @@ test('最佳成绩轮次优先、其次时间，存储异常不抛出', () => {
   withStorage(storage, () => {
     assert.equal(readEndlessBest(), null);
     writeEndlessBest({ round: 2, seconds: 30, bosses: 5, at: 1 });
-    assert.deepEqual(readEndlessBest(), { round: 2, seconds: 30, bosses: 5, at: 1 });
+    assert.deepEqual(readEndlessBest(), { round: 2, seconds: 30, bosses: 5, at: 1, start: 1 });
     assert.equal(
       betterEndless({ round: 2, seconds: 31, bosses: 5, at: 2 }, readEndlessBest()),
       true,
