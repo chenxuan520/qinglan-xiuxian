@@ -1175,11 +1175,11 @@ export function endlessLoadoutBody(
     .map((id) => {
       const t = treasure(id);
       const selected = chosenWeapons.includes(id);
-      const evolvable = evolutionPassives(t, path).some(
-        (pid) => pid === member || chosenPassives.includes(pid),
-      );
+      const recipes = evolutionPassives(t, path);
+      const evolvable = recipes.some((pid) => pid === member || chosenPassives.includes(pid));
+      const awaken = recipes.map((pid) => passive(pid).name).join('/');
       const disabled = !selected && chosenWeapons.length >= 6;
-      return `<button class="collection-card ${selected ? 'selected' : ''}" data-action="endless-weapon" data-id="${id}" style="--item-color:${t.color}" aria-pressed="${selected}" ${disabled ? 'disabled' : ''}>${icon(id, t.color)}<div><strong>${t.name}</strong><small>${pathInfo(t.school).name}</small></div>${selected && evolvable ? '<span class="equipped-label">觉醒</span>' : ''}<span class="forge-dots">炼器 ${save.forge[id] || 0} / ${MAX_FORGE_LEVEL}</span></button>`;
+      return `<button class="collection-card ${selected ? 'selected' : ''}" data-action="endless-weapon" data-id="${id}" style="--item-color:${t.color}" aria-pressed="${selected}" ${disabled ? 'disabled' : ''}>${icon(id, t.color)}<div><strong>${t.name}</strong><small>${pathInfo(t.school).name}</small><small class="endless-awaken" title="觉醒功法：${awaken}"><span class="endless-awaken-label">觉醒 </span>${awaken}</small></div>${selected && evolvable ? '<span class="equipped-label">觉醒</span>' : ''}<span class="forge-dots">炼器 ${save.forge[id] || 0} / ${MAX_FORGE_LEVEL}</span></button>`;
     })
     .join('');
   const memberCard =

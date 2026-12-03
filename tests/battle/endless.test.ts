@@ -25,6 +25,7 @@ import {
   MAX_WEAPON_LEVEL,
   PASSIVES,
   TREASURES,
+  evolutionPassives,
   passive,
   treasure,
 } from '../../src/core/data.ts';
@@ -231,6 +232,23 @@ test('配装面板在排行榜可用时提供劫海榜入口', () => {
     assert.match(body, /data-action="endless-board"[^>]*>劫海榜</);
     assert.ok(!endlessLoadoutBody(save, selection).includes('劫海榜'));
   });
+});
+
+test('配装法宝卡标注可觉醒的功法', () => {
+  const save = immortalSave();
+  const body = endlessLoadoutBody(save, { weapons: [save.starter], passives: [] });
+  const card =
+    body.match(
+      new RegExp(
+        `data-action="endless-weapon" data-id="${save.starter}"[^>]*>([\\s\\S]*?)</button>`,
+      ),
+    )?.[1] ?? '';
+  const names = evolutionPassives(treasure(save.starter), endlessPath(save)).map(
+    (id) => passive(id).name,
+  );
+  assert.ok(names.length > 0);
+  assert.match(card, /class="endless-awaken"/);
+  for (const name of names) assert.ok(card.includes(name), name);
 });
 
 test('beginEndless 在起始轮次非法时回退第 1 轮，合法时按最佳轮次开局', () => {
