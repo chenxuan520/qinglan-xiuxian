@@ -794,6 +794,8 @@ export class Game {
         .filter((e) => e.illusionOf === undefined)
         .map((e) => ({
           ...e,
+          // 旧天劫快照可能保存了被游龙尺推出阵心的核心。
+          ...(g.tribulation && e.boss ? { x: 0, y: 0 } : {}),
           ...(g.isFinalTrial && e.boss && e.bossStage === FINAL_TRIAL_STAGE
             ? { lastHurtAt: e.lastHurtAt ?? g.time }
             : {}),
@@ -3246,7 +3248,11 @@ export class Game {
           this.areaDamage(b, radius, b.damage * 0.65, 'fire', 'fire', b.bossAttack);
           this.#effect(b.x, b.y, 0.45, radius, b.color, 'impact');
         }
-        if (b.kind === 'dragon' && (e.boss || (e.frozenUntil ?? 0) <= this.time)) {
+        if (
+          b.kind === 'dragon' &&
+          !this.tribulation &&
+          (e.boss || (e.frozenUntil ?? 0) <= this.time)
+        ) {
           const d = distance(e, this.player) || 1;
           e.x += ((e.x - this.player.x) / d) * 25;
           e.y += ((e.y - this.player.y) / d) * 25;

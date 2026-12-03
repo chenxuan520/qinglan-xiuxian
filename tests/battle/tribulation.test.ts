@@ -425,3 +425,54 @@ test('通关存档迁移仍拒绝损坏的原历练，普通未完成历练正�
   regular.time = 12;
   assert.equal(importSave(exportSave(save, regular)).run!.time, 12);
 });
+
+test('游龙尺命中天劫核心时，护盾挡伤、显露扣血，核心始终在阵心', () => {
+  for (const shielded of [true, false]) {
+    const game = Game.createTribulation(immortal(), null);
+    const core = game.boss!;
+    game.time = 3;
+    game.tribulationStep = shielded ? 1 : 0;
+    game.tribulationNextAt = 30;
+    game.weapons = [{ id: 'dragon', level: 1, evolved: false, timer: 0 }];
+    const hp = core.hp;
+    const seen = new Set<Game['shots'][number]>();
+    for (let i = 0; i < 120; i++) {
+      game.update(1 / 30);
+      for (const shot of game.shots) {
+        if (shot.kind === 'dragon' && shot.hit.has(core.id)) seen.add(shot);
+      }
+    }
+    assert.ok(seen.size >= 2);
+    assert.equal(core.hp < hp, !shielded);
+    assert.deepEqual([core.x, core.y], [0, 0]);
+  }
+});
+
+test('续接旧天劫将被推出界的核心归位，保留原血量和招式进度', () => {
+  const game = Game.createTribulation(immortal(), null);
+  game.time = 48;
+  game.tribulationStep = 2;
+  game.tribulationNextAt = 51;
+  game.boss!.hp *= 0.48;
+  const snapshot = game.snapshot();
+  Object.assign(snapshot.enemies[0], { x: -1430, y: 420 });
+  const restored = Game.restore(game.save, snapshot)!;
+  assert.ok(restored);
+  assert.deepEqual([restored.boss!.x, restored.boss!.y], [0, 0]);
+  assert.equal(restored.boss!.hp, game.boss!.hp);
+  assert.equal(restored.tribulationStep, 2);
+  assert.equal(restored.tribulationNextAt, 51);
+});
+
+test('普通秘境的妖王仍会被游龙尺击退', () => {
+  const game = new Game(freshSave(), 0, 0, () => 0.5);
+  const boss = game.spawnEnemy(10, false, true, { x: 0, y: -220 });
+  boss.speed = 0;
+  boss.cooldown = 99;
+  game.spawnBudget = -100;
+  game.weapons = [{ id: 'dragon', level: 1, evolved: false, timer: 0 }];
+  const hp = boss.hp;
+  for (let f = 0; f < 60 && boss.hp === hp; f++) game.update(1 / 30);
+  assert.ok(boss.hp < hp);
+  assert.deepEqual([boss.x, boss.y], [0, -245]);
+});
