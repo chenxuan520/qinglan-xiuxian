@@ -17,6 +17,7 @@ import type { AdPlacement } from '../ads/ads.ts';
 import type { Game } from './game.ts';
 import { altarPromptModal } from './altar-ui.ts';
 import {
+  MAX_FORGE_LEVEL,
   MAX_PASSIVES,
   evolutionPassives,
   formatTime,
@@ -1174,7 +1175,7 @@ export function endlessLoadoutBody(save: SaveData, selection: EndlessLoadout): s
         (pid) => pid === member || chosenPassives.includes(pid),
       );
       const disabled = !selected && chosenWeapons.length >= 6;
-      return `<button class="collection-card ${selected ? 'selected' : ''}" data-action="endless-weapon" data-id="${id}" style="--item-color:${t.color}" aria-pressed="${selected}" ${disabled ? 'disabled' : ''}>${icon(id, t.color)}<div><strong>${t.name}</strong><small>${pathInfo(t.school).name}</small></div>${selected && evolvable ? '<span class="equipped-label">觉醒</span>' : ''}</button>`;
+      return `<button class="collection-card ${selected ? 'selected' : ''}" data-action="endless-weapon" data-id="${id}" style="--item-color:${t.color}" aria-pressed="${selected}" ${disabled ? 'disabled' : ''}>${icon(id, t.color)}<div><strong>${t.name}</strong><small>${pathInfo(t.school).name}</small></div>${selected && evolvable ? '<span class="equipped-label">觉醒</span>' : ''}<span class="forge-dots">炼器 ${save.forge[id] || 0} / ${MAX_FORGE_LEVEL}</span></button>`;
     })
     .join('');
   const memberCard =
