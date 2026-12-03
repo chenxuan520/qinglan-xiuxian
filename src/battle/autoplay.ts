@@ -302,6 +302,69 @@ function nearbyLevelUpGem(
   }
   return best;
 }
+
+// 趁受击保护撤出仙尊身边，给脚下与环身法宝留下反击距离。
+function recoveryStep(g: Game, preferred: Point, stats: Game['stats']): Point {
+  const p = g.player;
+  if (
+    p.invincible <= 0 ||
+    !g.sovereignArrived ||
+    g.endless ||
+    g.corroded > 0 ||
+    g.buddhaShieldReady ||
+    p.hp >= p.maxHp * 0.33 ||
+    stats.regen < p.maxHp * 0.002
+  )
+    return preferred;
+  const boss = g.enemies.find((e) => e.boss && e.bossStage === 6 && !e.dead);
+  if (!boss || boss.charge > 0 || g.gravityBoss || p.hp >= boss.damage * stats.armor)
+    return preferred;
+
+  const dx = p.x - boss.x,
+    dy = p.y - boss.y;
+  const distance = Math.hypot(dx, dy);
+  if (!distance) return preferred.x || preferred.y ? preferred : { x: p.facing, y: 0 };
+  const nx = dx / distance,
+    ny = dy / distance;
+  if (preferred.x * nx + preferred.y * ny > 0.5) return preferred;
+
+  let reach = 330;
+  for (const w of g.weapons) {
+    const radius = (95 + 7 * w.level) * stats.area;
+    let attackRadius: number;
+    switch (w.id) {
+      case 'ice':
+      case 'pulse':
+        attackRadius = radius * 1.5;
+        break;
+      case 'umbrella':
+        attackRadius = radius * 1.6;
+        break;
+      case 'scythe':
+        attackRadius = radius * 1.8;
+        break;
+      case 'cauldron':
+        attackRadius = radius * (w.evolved ? 1.5 : 1.15);
+        break;
+      case 'orbit':
+        attackRadius = radius + 32 * stats.area;
+        break;
+      default:
+        continue;
+    }
+    reach = Math.min(reach, boss.radius + attackRadius);
+  }
+  const retreatTo = Math.max(
+    boss.radius + 28,
+    Math.min(reach - stats.speed * 0.18, 330 - stats.speed * 0.3),
+  );
+  if (distance >= retreatTo) return preferred;
+  const outward = Math.min(0.85, Math.max(0.35, (retreatTo - distance) / 65));
+  const side = preferred.x * -ny + preferred.y * nx >= 0 ? 1 : -1;
+  const tangent = side * Math.sqrt(1 - outward * outward);
+  return { x: nx * outward - ny * tangent, y: ny * outward + nx * tangent };
+}
+
 function autoplayDirection(g: Game) {
   if (g.immobilized > 0) return { x: 0, y: 0 };
   const p = g.player;
@@ -392,7 +455,7 @@ function autoplayDirection(g: Game) {
     dy = ny * radial + nx * 0.7;
   }
   const norm = Math.hypot(dx, dy) || 1;
-  let preferred = { x: dx / norm, y: dy / norm };
+  let preferred = recoveryStep(g, { x: dx / norm, y: dy / norm }, stats);
   const sweep = sweepTarget(g);
   if (sweep) {
     const sx = sweep.x - p.x,
