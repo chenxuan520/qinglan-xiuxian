@@ -2,10 +2,10 @@ import { PASSIVES, allowsSchool, passive, treasure, type CultivationPath } from 
 import type { SaveData } from '../core/progress.ts';
 
 export const ENDLESS = {
-  hpGrowth: 1.25,
+  hpGrowth: 1.5,
   kingStatStage: 5, // 六王气血与伤害统一取太虚劫灵的终关数值
   damageGrowth: 1.15,
-  cooldownGrowth: 0.92, // 每轮妖王常规出招间隔乘数
+  cooldownGrowth: 0.95, // 每轮妖王常规出招间隔乘数
   cooldownFloor: 0.5, // 出招间隔倍率下限
   roundDelay: 3, // 六王全灭→仙尊、仙尊→下一轮的间隔（秒）
   storageKey: 'qinglan-endless-best',

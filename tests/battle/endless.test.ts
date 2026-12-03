@@ -422,9 +422,19 @@ test('出招间隔按轮次缩短，封底 0.5；六王独立出招', () => {
   );
   const two = cast(2);
   assert.ok(
-    Math.abs(two.king.cooldown - bossSkillCooldown(two.king.bossStage!, true, false) * 0.92) < 1e-9,
+    Math.abs(
+      two.king.cooldown -
+        bossSkillCooldown(two.king.bossStage!, true, false) * ENDLESS.cooldownGrowth,
+    ) < 1e-9,
   );
-  const late = cast(12);
+  const mid = cast(12);
+  assert.ok(
+    Math.abs(
+      mid.king.cooldown -
+        bossSkillCooldown(mid.king.bossStage!, true, false) * ENDLESS.cooldownGrowth ** 11,
+    ) < 1e-9,
+  );
+  const late = cast(16);
   assert.ok(
     Math.abs(late.king.cooldown - bossSkillCooldown(late.king.bossStage!, true, false) * 0.5) <
       1e-9,
