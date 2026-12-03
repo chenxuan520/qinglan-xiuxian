@@ -18,7 +18,7 @@ import {
   adSupplies,
 } from '../../src/core/data.ts';
 import { AD_SECONDS } from '../../src/ads/ad-rules.ts';
-import { autoplayChoice, autoplayInput } from '../../src/battle/autoplay.ts';
+import { autoplayChoice, autoplayInput, strategyInterventions } from '../../src/battle/autoplay.ts';
 import { validAutoplayBuild, type AutoplayBuild } from '../../src/battle/autoplay-build.ts';
 import {
   completeTribulation,
@@ -78,6 +78,7 @@ export interface BattleSample {
   firstClearCultivation: number;
 }
 export interface CampaignSample {
+  strategyInterventions?: number;
   case: BalanceCase;
   key: string;
   complete: boolean;
@@ -447,6 +448,7 @@ export function simulateCampaign(
   stageCount = STAGES.length,
   autoplayBuild?: AutoplayBuild,
 ): CampaignSample {
+  const initialInterventions = strategyInterventions;
   assert.ok(Number.isInteger(stageCount) && stageCount >= 1 && stageCount <= STAGES.length);
   const save = initialSave(c);
   if (autoplayBuild !== undefined) {
@@ -491,6 +493,7 @@ export function simulateCampaign(
   return {
     case: c,
     key: caseKey(c),
+    strategyInterventions: strategyInterventions - initialInterventions,
     complete: save.completed.includes(6),
     cleared: save.completed.length,
     stop,
