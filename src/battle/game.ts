@@ -3114,6 +3114,9 @@ export class Game {
     }
     this.onEvent('cast');
   }
+  hostileShotDamage(shot: Shot) {
+    return shot.damage * (shot.bossStage === 3 ? this.medicine.poison : 1);
+  }
   private updateShots(dt: number) {
     for (const b of this.shots) {
       b.life -= dt;
@@ -3194,7 +3197,7 @@ export class Game {
               this.enemyBind();
           }
           this.hurtPlayer(
-            b.damage * (b.bossStage === 3 ? this.medicine.poison : 1),
+            this.hostileShotDamage(b),
             effect === 1 || (!this.isFinalTrial && this.stage === 1 && b.enemySkill === 'firebolt'),
             b.bossStage === 3 || (b.bossStage === FINAL_TRIAL_STAGE && effect === 3),
           );
