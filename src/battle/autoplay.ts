@@ -3,6 +3,7 @@ import {
   MAX_PASSIVES,
   MAX_WEAPONS,
   MAX_RUN_LEVEL,
+  tribulationRules,
   xpNeeded,
   MAX_WEAPON_LEVEL,
   MAX_PASSIVE_LEVEL,
@@ -247,6 +248,26 @@ function nearbyLevelUpGem(
   }
   return best;
 }
+
+// 游龙尺命中会把核心向外推。核心脱离场地后，在护盾期退出索敌范围，给下一次显露留下输出距离。
+function displacedCoreTarget(g: Game, core: NonNullable<Game['boss']>): Point | undefined {
+  const ruler = g.weapons.find((w) => w.id === 'dragon');
+  if (!ruler) return;
+  const offset = Math.hypot(core.x, core.y),
+    rim = g.tribulationRadius - 15,
+    lockRange = 950;
+  if (offset < rim || offset > rim + lockRange) return;
+
+  const untilOpening =
+    g.tribulationNextAt -
+    g.time +
+    (4 - g.tribulationStep) * tribulationRules(g.tribulation).interval;
+  const returning = g.tribulationVulnerable || untilOpening < 1.1;
+  const desired = returning ? Math.max(600, offset - rim + 2) : lockRange + 45;
+  const radius = Math.max(1 - rim, Math.min(rim - 1, offset - desired));
+  return { x: (core.x / offset) * radius, y: (core.y / offset) * radius };
+}
+
 function autoplayDirection(g: Game) {
   if (g.immobilized > 0) return { x: 0, y: 0 };
   const p = g.player;
@@ -328,7 +349,15 @@ function autoplayDirection(g: Game) {
     core && g.tribulationVulnerable && g.tribulationNextAt - g.time > 50 / g.stats.speed + 0.12
       ? 170
       : 220;
-  if (core) {
+  const coreTarget = core && displacedCoreTarget(g, core);
+  if (coreTarget) {
+    dx = coreTarget.x - p.x;
+    dy = coreTarget.y - p.y;
+    if (Math.hypot(dx, dy) <= 5) {
+      dx = 0;
+      dy = 0;
+    }
+  } else if (core) {
     const distance = Math.hypot(p.x - core.x, p.y - core.y);
     const nx = distance ? (p.x - core.x) / distance : 1;
     const ny = distance ? (p.y - core.y) / distance : 0;
@@ -434,7 +463,7 @@ function autoplayDirection(g: Game) {
     // 天劫弹幕持续推进，不能把等待当作躲过最后一招的方案。
     if (core && i === 17) continue;
     let score = -(x * preferred.x + y * preferred.y) * 0.08;
-    if (core) {
+    if (core && !coreTarget) {
       const separation = Math.hypot(
         p.x + x * speed * 0.36 - core.x,
         p.y + y * speed * 0.36 - core.y,
