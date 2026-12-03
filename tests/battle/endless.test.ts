@@ -221,6 +221,18 @@ test('setEndlessStart 只接受第 1 轮或当前最佳轮次', () => {
   });
 });
 
+test('配装面板在排行榜可用时提供劫海榜入口', () => {
+  const save = immortalSave();
+  const selection = { weapons: [save.starter], passives: [] };
+  withStorage(memoryStorage(), () => {
+    writeEndlessBest({ round: 3, seconds: 120, bosses: 6, at: 1 });
+    const body = endlessLoadoutBody(save, selection, true);
+    assert.match(body, /class="endless-best"/);
+    assert.match(body, /data-action="endless-board"[^>]*>劫海榜</);
+    assert.ok(!endlessLoadoutBody(save, selection).includes('劫海榜'));
+  });
+});
+
 test('beginEndless 在起始轮次非法时回退第 1 轮，合法时按最佳轮次开局', () => {
   const save = immortalSave();
   const makeShell = (start: number) =>

@@ -777,3 +777,22 @@
     white-space: nowrap;
   }
 }
+.endless-best {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  flex-wrap: wrap;
+  margin: 8px 0 4px;
+}
+.endless-best .panel-note {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+}
+.endless-best .endless-board-link {
+  flex: 0 0 auto;
+  min-height: 40px;
+  margin-left: auto;
+  padding: 8px 18px;
+}

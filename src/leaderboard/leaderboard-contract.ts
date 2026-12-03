@@ -10,6 +10,8 @@ export const LEADERBOARD_VERSION = 1;
 export const LEADERBOARD_LIMIT = 100;
 export const LEADERBOARD_NAME_LIMIT = 24;
 export const LEADERBOARD_MAX_BYTES = 16384;
+export const ENDLESS_BOARD_PATH = '/api/leaderboard/endless';
+export const ENDLESS_BOARD_LIMIT = 100;
 export type LeaderboardEnding = Exclude<SaveData['pendingReincarnation'], null> | 'immortal';
 
 // 只传重算道果所需事实，不包含存档、聊天、信件或年表正文。

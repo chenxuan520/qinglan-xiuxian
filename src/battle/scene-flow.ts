@@ -1156,7 +1156,11 @@ function endlessOpen(shell: ActionShell): boolean {
 }
 
 /** 配装面板正文：法宝 1–6 件，功法含宗门自动加入的一项。 */
-export function endlessLoadoutBody(save: SaveData, selection: EndlessLoadout): string {
+export function endlessLoadoutBody(
+  save: SaveData,
+  selection: EndlessLoadout,
+  showBoard = false,
+): string {
   const path = endlessPath(save);
   const weaponPool = endlessWeaponPool(save, path);
   const passivePool = endlessPassivePool(path);
@@ -1195,9 +1199,12 @@ export function endlessLoadoutBody(save: SaveData, selection: EndlessLoadout): s
     })
     .join('');
   const best = readEndlessBest();
-  const bestLine = best
+  const bestNote = best
     ? `<p class="panel-note">本机最佳 · 第 ${best.round} 轮 · ${formatTime(best.seconds)} · ${best.bosses} 位妖王${best.start && best.start > 1 ? ` · 自第 ${best.start} 轮起` : ''}</p>`
     : '';
+  const bestLine = showBoard
+    ? `<div class="endless-best">${bestNote}<button class="secondary-button endless-board-link" data-action="endless-board">劫海榜</button></div>`
+    : bestNote;
   const start = best && best.round >= 2 && selection.start === best.round ? best.round : 1;
   const startChoice =
     best && best.round >= 2
@@ -1207,11 +1214,15 @@ export function endlessLoadoutBody(save: SaveData, selection: EndlessLoadout): s
 }
 
 function renderEndlessLoadout(shell: ActionShell) {
-  const body = endlessLoadoutBody(shell.save, {
-    weapons: shell.endlessWeapons,
-    passives: shell.endlessPassives,
-    start: shell.endlessStart,
-  });
+  const body = endlessLoadoutBody(
+    shell.save,
+    {
+      weapons: shell.endlessWeapons,
+      passives: shell.endlessPassives,
+      start: shell.endlessStart,
+    },
+    shell.rankingEnabled?.() ?? false,
+  );
   panelFrame(shell, '劫海试剑', '择器入劫', body, true);
 }
 

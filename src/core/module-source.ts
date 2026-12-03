@@ -49,6 +49,7 @@ export async function retryModule<T>(name: string, prefix: string, attempt: numb
       ['ads-platform', 'src/ads/ads-platform.ts'],
       ['battle-art', 'src/battle/battle-art.ts'],
       ['chronicle-content', 'src/content/chronicle-content.ts'],
+      ['endless-board-entry', 'src/leaderboard/endless-board-entry.ts'],
       ['guide', 'src/guide/guide.ts'],
       ['guide-ask', 'src/guide/guide-ask.ts'],
       ['interface-tour', 'src/ui/interface-tour.ts'],

@@ -82,7 +82,7 @@ test('指南及答疑重试只取对应分块，不被同前缀模块抢先匹�
     };
     visit(source);
   }
-  assert.equal(names.size, 14);
+  assert.equal(names.size, 15);
   const filename = join(root, 'src/core/module-source.ts');
   const source = ts.createSourceFile(
     filename,

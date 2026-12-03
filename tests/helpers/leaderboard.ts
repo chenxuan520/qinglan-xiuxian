@@ -19,6 +19,12 @@ export function leaderboardStore() {
       'utf8',
     ),
   );
+  sqlite.exec(
+    readFileSync(
+      new URL('../../workers/leaderboard/migrations/0003_endless.sql', import.meta.url),
+      'utf8',
+    ),
+  );
   const statements = new WeakMap<object, () => unknown[]>();
   let failAt = -1;
   const db = {
@@ -68,6 +74,9 @@ export function leaderboardStore() {
     },
     rows() {
       return sqlite.prepare('SELECT * FROM leaderboard').all();
+    },
+    endlessRows() {
+      return sqlite.prepare('SELECT * FROM endless_board').all();
     },
     close() {
       sqlite.close();

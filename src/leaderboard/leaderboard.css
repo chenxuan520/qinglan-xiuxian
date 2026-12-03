@@ -137,3 +137,10 @@
   word-break: keep-all;
   overflow-wrap: normal;
 }
+
+.endless-board-self {
+  background: #aac8aa12;
+}
+.endless-board-refresh {
+  margin-top: 12px;
+}

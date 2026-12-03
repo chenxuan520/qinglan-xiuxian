@@ -20,6 +20,7 @@ export type LeaderboardErrorCode =
   | 'unavailable'
   | 'identity-required'
   | 'blocked'
+  | 'unnamed'
   | 'timeout'
   | 'cancelled';
 export class LeaderboardError extends Error {
@@ -44,6 +45,7 @@ const errors: readonly string[] = [
   'unavailable',
   'identity-required',
   'blocked',
+  'unnamed',
 ];
 async function readResponse(response: Response, signal: AbortSignal): Promise<unknown> {
   const length = response.headers.get('Content-Length');
@@ -133,7 +135,7 @@ export class LeaderboardClient {
     if (!isLeaderboardResult(value)) throw new LeaderboardError('unavailable');
     return value;
   }
-  private async request(signal: AbortSignal, body?: string): Promise<unknown> {
+  async request(signal: AbortSignal, body?: string, path = '/api/leaderboard'): Promise<unknown> {
     if (signal.aborted) throw new LeaderboardError('cancelled');
     if (!this.available() || (typeof navigator !== 'undefined' && navigator.onLine === false))
       throw new LeaderboardError('unavailable');
@@ -156,7 +158,7 @@ export class LeaderboardClient {
       for (let attempt = 0; attempt < 2; attempt++) {
         if (controller.signal.aborted || !this.available()) throw new LeaderboardError('cancelled');
         const response = await (this.options.fetcher ?? fetch)(
-          body === undefined ? '/api/leaderboard?self=1' : '/api/leaderboard',
+          body === undefined ? path + '?self=1' : path,
           {
             method: body === undefined ? 'GET' : 'POST',
             ...(body === undefined
@@ -223,6 +225,7 @@ export function leaderboardErrorMessage(error: unknown, writing = false) {
   if (code === 'not-qualified') return '道果尚未进入前百，可待修行有成后再留名。';
   if (code === 'identity-required') return '暂时无法确认署名，请允许本站 Cookie 后重试。';
   if (code === 'blocked') return '该署名暂时无法提交排名。';
+  if (code === 'unnamed') return '留名万魂幡后，劫海成绩将自动上榜。';
   if (code === 'timeout') return '请求超时，请重试。';
   return writing ? '此次留名尚未确认，请重试。' : '榜单暂不可用，请重试。';
 }
