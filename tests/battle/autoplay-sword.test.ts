@@ -88,3 +88,32 @@ test('剑尖已飞过修士投影点后不再影响走位', () => {
   g.shots = [];
   assert.deepEqual(withSword, autoplayInput(g));
 });
+
+function crossingVolley() {
+  const { g, e } = trial(true, -300);
+  e.gravityUntil = g.time + 0.9;
+  e.gravityFollowup = true;
+  g.shots = [];
+  g.castBossSkill(e, 1, 0);
+  const fan = g.shots.find((b) => !b.bossMotion)!;
+  g.shots = [g.shots.find((b) => b.bossMotion?.kind === 'sword')!, fan];
+  Object.assign(fan, { x: 0, y: -32, vx: 0, vy: 320, damage: g.player.maxHp * 4 });
+  return { g, fan };
+}
+
+test('归墟引力中遭遇迎面致命剑潮，自动走位仍能横移出弹路', () => {
+  const { g } = crossingVolley();
+  const hp = g.player.hp;
+  g.input = autoplayInput(g);
+  for (let frame = 0; frame < 4; frame++) g.update(1 / 30);
+  assert.equal(g.state, 'playing');
+  assert.equal(g.player.hp, hp);
+});
+
+test('附近有即将生效的落雷时，自动走位保留兼顾地面危险的原方向', () => {
+  const { g, fan } = crossingVolley();
+  g.zone(18, -12, 30, 0.5, 100, '#fff', 'boss-thunder', 0.2, true);
+  const lethal = autoplayInput(g);
+  fan.damage = 1;
+  assert.deepEqual(lethal, autoplayInput(g));
+});

@@ -211,7 +211,62 @@ export function autoplayInput(g: Game) {
   const away = distance
     ? { x: (g.player.x - boss.x) / distance, y: (g.player.y - boss.y) / distance }
     : { x: 1, y: 0 };
-  return steer(direction, away);
+  const outward = steer(direction, away);
+  if (g.player.invincible > 0 || g.buddhaShieldReady) return outward;
+  const sword = g.shots.find((b) => b.bossMotion?.kind === 'sword' && b.life > 0);
+  if (!sword) return outward;
+  const stats = g.stats;
+  // 已有走位会综合地面危险；附近有即将生效的危险区时保留原路线。
+  if (
+    g.zones.some(
+      (z) =>
+        z.hostile &&
+        z.life > 0 &&
+        z.delay <= 0.3 &&
+        hazardDistance(z, g.player) < z.radius + 8 + stats.speed * 0.3,
+    )
+  )
+    return outward;
+  const horizon = Math.min(0.095, boss.gravityUntil! - g.time);
+  // 同时看剑锋与剑潮。把归墟引力加到玩家预期速度上，比较下一次走位前会不会挨打。
+  function clearance(move: Point, seconds: number, fatalOnly: boolean) {
+    const vx = move.x * stats.speed - 90 * away.x,
+      vy = move.y * stats.speed - 90 * away.y;
+    let minimum = Infinity;
+    for (const shot of g.shots) {
+      if (
+        shot.kind !== 'hostile' ||
+        shot.life <= 0 ||
+        (shot.bossMotion && shot.bossMotion.kind !== 'sword')
+      )
+        continue;
+      if (!shot.bossMotion && shot.bossStage === 4 && shot.age < 1.2) continue;
+      const damage = g.hostileShotDamage(shot) * stats.armor;
+      if (fatalOnly && damage < g.player.hp + stats.regen * seconds) continue;
+      const motion = shot.bossMotion;
+      const start = motion?.kind === 'sword' ? Math.max(0, motion.launchAt - shot.age) : 0;
+      const end = Math.min(seconds, shot.life);
+      if (start >= end) continue;
+      const sx =
+        motion?.kind === 'sword' ? motion.direction.x * BOSS_MECHANICS.swordSpeed : shot.vx;
+      const sy =
+        motion?.kind === 'sword' ? motion.direction.y * BOSS_MECHANICS.swordSpeed : shot.vy;
+      const rx = g.player.x - shot.x + vx * start,
+        ry = g.player.y - shot.y + vy * start;
+      const dx = vx - sx,
+        dy = vy - sy;
+      const t = Math.max(0, Math.min(end - start, -(rx * dx + ry * dy) / (dx * dx + dy * dy || 1)));
+      minimum = Math.min(minimum, Math.hypot(rx + dx * t, ry + dy * t) - shot.radius - 12);
+    }
+    return minimum;
+  }
+  if (clearance(outward, horizon, true) >= -1) return outward;
+  const lateral = { x: -away.y, y: away.x };
+  for (const alternative of [direction, lateral, { x: -lateral.x, y: -lateral.y }]) {
+    if (clearance(alternative, Math.min(boss.gravityUntil! - g.time, 0.3), false) > 3)
+      return alternative;
+  }
+  return outward;
 }
 // 已在飞来的灵气也算入本次升级，避免为多余的结晶绕路。
 function nearbyLevelUpGem(
