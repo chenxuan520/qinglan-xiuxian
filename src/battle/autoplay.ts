@@ -1,3 +1,4 @@
+import { waitForIncomingLevel } from './autoplay-chest-window.ts';
 import { BOSS_MECHANICS, bossShotPose } from './boss-mechanics.ts';
 import {
   MAX_PASSIVES,
@@ -17,6 +18,9 @@ import {
   entanglingHazard,
 } from './regional-hazards.ts';
 import { buildChoiceScore, usesDefaultBuild } from './autoplay-build.ts';
+
+// 实验分支记录每条完整历练的策略介入次数。
+export let strategyInterventions = 0;
 
 const favored = [
   'sword',
@@ -206,6 +210,10 @@ export function autoplayInput(g: Game) {
   const direction = autoplayDirection(g);
   if (g.immobilized > 0) return direction;
   const boss = g.gravityBoss;
+  if (!boss && waitForIncomingLevel(g, direction)) {
+    strategyInterventions++;
+    return { x: 0, y: 0 };
+  }
   if (!boss) return direction;
   const distance = Math.hypot(g.player.x - boss.x, g.player.y - boss.y);
   const away = distance
