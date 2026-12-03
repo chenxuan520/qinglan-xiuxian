@@ -616,6 +616,8 @@ export function validateRunSnapshot(
       !s.pickups.every(
         (p) =>
           numbers(p, ['x', 'y', 'value']) &&
+          (p.autoplayDeferred === undefined ||
+            (p.kind === 'heal' && p.autoplayDeferred === true)) &&
           ['xp', 'heal', 'magnet', 'iron', 'chest'].includes(p.kind),
       )
     )

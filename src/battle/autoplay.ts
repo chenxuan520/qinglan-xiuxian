@@ -1,3 +1,4 @@
+import { alternativeToFullHeal, deferPreviouslySeenHeal } from './autoplay-heal-choice.ts';
 import { BOSS_MECHANICS, bossShotPose } from './boss-mechanics.ts';
 import {
   MAX_PASSIVES,
@@ -17,6 +18,10 @@ import {
   entanglingHazard,
 } from './regional-hazards.ts';
 import { buildChoiceScore, usesDefaultBuild } from './autoplay-build.ts';
+
+// 实验分支记录每条完整历练的策略介入次数。
+export let strategyInterventions = 0;
+let strategyProposals = 0;
 
 const favored = [
   'sword',
@@ -203,7 +208,12 @@ function sweepTarget(g: Game) {
   return target;
 }
 export function autoplayInput(g: Game) {
-  const direction = autoplayDirection(g);
+  const before = strategyProposals;
+  const direction = autoplayDirection(g, true);
+  if (strategyProposals !== before) {
+    const normal = autoplayDirection(g, false);
+    if (normal.x !== direction.x || normal.y !== direction.y) strategyInterventions++;
+  }
   if (g.immobilized > 0) return direction;
   const boss = g.gravityBoss;
   if (!boss) return direction;
@@ -247,7 +257,7 @@ function nearbyLevelUpGem(
   }
   return best;
 }
-function autoplayDirection(g: Game) {
+function autoplayDirection(g: Game, usePolicy: boolean) {
   if (g.immobilized > 0) return { x: 0, y: 0 };
   const p = g.player;
   const stats = g.stats;
@@ -256,6 +266,10 @@ function autoplayDirection(g: Game) {
   let nearest: Game['pickups'][number] | undefined;
   let nearestDistance = Infinity;
   for (const item of g.pickups) {
+    if (usePolicy && !item.pull && deferPreviouslySeenHeal(g, item)) {
+      strategyProposals++;
+      continue;
+    }
     if (item.pull || g.entangled > 0 || (g.corroded > 0 && item.kind === 'heal')) continue;
     const d = (item.x - p.x) ** 2 + (item.y - p.y) ** 2;
     if (d < nearestDistance) {
@@ -271,6 +285,14 @@ function autoplayDirection(g: Game) {
     g.level < MAX_RUN_LEVEL
   )
     nearest = nearbyLevelUpGem(g, nearest, nearestDistance, stats);
+  const alternative = usePolicy
+    ? alternativeToFullHeal(g, nearest, nearestDistance, stats)
+    : undefined;
+  if (alternative) {
+    strategyProposals++;
+    nearest = alternative;
+    nearestDistance = (nearest.x - p.x) ** 2 + (nearest.y - p.y) ** 2;
+  }
   // 可见魂线指出控魂者；经验近在身边时先拾取，不为追主魂穿越整幅地图。
   const owner =
     g.stage === 4 && nearestDistance > 120 ** 2

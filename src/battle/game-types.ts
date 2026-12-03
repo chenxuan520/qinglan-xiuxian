@@ -114,6 +114,7 @@ export interface Effect extends Point {
   realmIndex?: number;
 }
 export interface Pickup extends Point {
+  autoplayDeferred?: true;
   kind: 'xp' | 'heal' | 'magnet' | 'iron' | 'chest';
   value: number;
   pull: boolean;
