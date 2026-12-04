@@ -302,6 +302,72 @@ function nearbyLevelUpGem(
   }
   return best;
 }
+
+// 冥主被护卫围住时，绕向护卫较少的一侧，让法宝更容易瞄到本体。
+const netherFlanks = new WeakMap<Game['enemies'][number], number>();
+
+function flankNetherLord(g: Game, preferred: Point): Point {
+  if (
+    g.stage !== 4 ||
+    g.tribulation ||
+    g.endless ||
+    !g.bossSpawned ||
+    g.time < g.stageDuration + 30 ||
+    g.enemies.length < 80
+  )
+    return preferred;
+  const boss = g.boss;
+  if (!boss) return preferred;
+
+  const p = g.player;
+  if (p.hp < p.maxHp * 0.55 || boss.charge > 0) return preferred;
+  const dx = p.x - boss.x,
+    dy = p.y - boss.y,
+    distance = Math.hypot(dx, dy);
+  if (!distance) return preferred;
+
+  let crowdX = 0,
+    crowdY = 0,
+    density = 0,
+    nearest = distance;
+  for (const enemy of g.enemies) {
+    if (enemy.dead || enemy === boss) continue;
+    nearest = Math.min(nearest, Math.hypot(enemy.x - p.x, enemy.y - p.y));
+    const ex = enemy.x - boss.x,
+      ey = enemy.y - boss.y,
+      offset = Math.hypot(ex, ey);
+    if (offset >= 270) continue;
+    const weight = 1 - offset / 270;
+    crowdX += ex * weight;
+    crowdY += ey * weight;
+    density += weight;
+  }
+  const crowdLength = Math.hypot(crowdX, crowdY);
+  if (nearest >= distance - 24 || density < 1.5 || crowdLength < 1) return preferred;
+  const goalX = boss.x - (150 * crowdX) / crowdLength,
+    goalY = boss.y - (150 * crowdY) / crowdLength;
+  const ux = dx / distance,
+    uy = dy / distance;
+  const sx = goalX - boss.x,
+    sy = goalY - boss.y,
+    length = Math.hypot(sx, sy) || 1;
+  if ((sx * ux + sy * uy) / length < 0.5) {
+    // 对侧目标不能直穿妖王；正好在正反轴上时沿用刚才绕行的一侧。
+    const cross = (ux * sy - uy * sx) / length;
+    const side = Math.abs(cross) > 0.15 ? Math.sign(cross) : (netherFlanks.get(boss) ?? 1);
+    netherFlanks.set(boss, side);
+    const radial = Math.max(-1, Math.min(1, (150 - distance) / 60));
+    const x = ux * radial - uy * side,
+      y = uy * radial + ux * side;
+    const norm = Math.hypot(x, y);
+    return { x: x / norm, y: y / norm };
+  }
+  const x = goalX - p.x,
+    y = goalY - p.y,
+    remaining = Math.hypot(x, y);
+  return remaining < 30 ? preferred : { x: x / remaining, y: y / remaining };
+}
+
 function autoplayDirection(g: Game) {
   if (g.immobilized > 0) return { x: 0, y: 0 };
   const p = g.player;
@@ -392,7 +458,7 @@ function autoplayDirection(g: Game) {
     dy = ny * radial + nx * 0.7;
   }
   const norm = Math.hypot(dx, dy) || 1;
-  let preferred = { x: dx / norm, y: dy / norm };
+  let preferred = flankNetherLord(g, { x: dx / norm, y: dy / norm });
   const sweep = sweepTarget(g);
   if (sweep) {
     const sx = sweep.x - p.x,
