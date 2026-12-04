@@ -1,3 +1,14 @@
+import { bossShotPose, segmentDistance } from '../../src/battle/boss-mechanics.ts';
+import {
+  hazardDistance,
+  rotateZone,
+  slowingHazard,
+  bindingHazard,
+  entanglingHazard,
+  poisonousHazard,
+} from '../../src/battle/regional-hazards.ts';
+import { ENEMIES } from '../../src/core/data.ts';
+
 import { claimSuppliesReward, canClaimLifespanAd } from '../../src/ads/ad-reward-limits.ts';
 import { battleViewport } from '../../src/battle/view-scale.ts';
 import assert from 'node:assert/strict';
@@ -158,7 +169,7 @@ function trial(
       if (!assisted(c) || !g.revive()) break;
       ledger.revive++;
     }
-    if (frame % 4 === 0) g.input = autoplayInput(g);
+    if (frame % 4 === 0) g.input = avoidBind(g, autoplayInput(g));
     g.update(1 / 30);
     frame++;
   }
@@ -311,6 +322,307 @@ function prepare(
   assert.ok(activeMedicines(save.medicine, save.age).length <= 3);
   assert.equal(save.spiritRoot, c.root);
 }
+// 定身换伤的研究候选，只在此分支的模拟器里参与走位。
+const dt = 1 / 30,
+  frames = 4;
+const moves = [
+  { x: 0, y: 0 },
+  ...Array.from({ length: 32 }, (_, i) => ({
+    x: Math.cos((i * Math.PI) / 16),
+    y: Math.sin((i * Math.PI) / 16),
+  })),
+];
+
+function controlCost(g, id, t) {
+  if (id === 6) return 0.05; // Hidden effect on impact; never draw RNG to predict it.
+  const time = g.time + t,
+    med = g.medicine.poison < 1 ? 0.5 : 1;
+  if (id === 0 && g.entangled <= t && time >= g.nextEnemyEntangleAt) return 0.05 * med;
+  if (id === 2 && g.slowed <= t && time >= g.nextEnemySlowAt) return 0.07 * med;
+  if (id === 4 && g.sealed <= t && time >= g.nextEnemySealAt) return 0.16 * med;
+  if (id === 5 && g.immobilized <= t && time >= g.nextEnemyBindAt) return 0.24 * med;
+  if (id === 3 && g.corroded <= t) return 0.035 * med;
+  return 0;
+}
+function chooseLighterHit(g, old) {
+  const p = g.player;
+  if (
+    p.invincible > 0 ||
+    g.buddhaShieldReady ||
+    g.immobilized > 0 ||
+    g.tribulation ||
+    g.gravityBoss ||
+    g.endless
+  )
+    return;
+  const speed = g.stats.speed,
+    H = frames * dt,
+    travel = speed * H;
+  const sites = [];
+  const add = (obj, k, d, id, burn = false) =>
+    sites.push({ obj, k, d: d * g.stats.armor, id, burn });
+  for (const e of g.enemies) {
+    if (e.dead || e.illusionOf !== undefined || e.bossSummon || e.frozenUntil > g.time || !e.damage)
+      continue;
+    const dx = e.x - p.x,
+      dy = e.y - p.y,
+      max = e.radius + 13 + travel + (e.charge > 0 ? 820 : e.speed) * H;
+    if (dx * dx + dy * dy > max * max) continue;
+    add(e, 0, e.damage, -1);
+  }
+  for (const b of g.shots) {
+    if (b.kind !== 'hostile' || b.life <= 0) continue;
+    const dx = b.x - p.x,
+      dy = b.y - p.y,
+      max = b.radius + 12 + travel + (b.bossMotion ? 1500 : Math.abs(b.vx) + Math.abs(b.vy)) * H;
+    if (dx * dx + dy * dy > max * max) continue;
+    if (b.bossMotion?.kind === 'memory' && !b.bossMotion.locked) return;
+    const id = b.enemySkill === 'soul' ? 4 : b.enemySkill === 'frostbolt' ? 2 : (b.bossStage ?? -1);
+    add(
+      b,
+      1,
+      g.hostileShotDamage(b),
+      id,
+      id === 1 || (!g.isFinalTrial && g.stage === 1 && b.enemySkill === 'firebolt'),
+    );
+  }
+  for (const z of g.zones) {
+    if (!z.hostile || z.life <= 0 || z.delay >= H) continue;
+    const margin =
+      travel +
+      Math.hypot(z.vx || 0, z.vy || 0) * H +
+      (z.spinSpeed ? Math.abs(z.spinSpeed * z.spinOuter) * H : 0);
+    if (hazardDistance(z, p) > z.radius + 8 + margin) continue;
+    const id = bindingHazard(z)
+      ? 5
+      : slowingHazard(z)
+        ? 2
+        : entanglingHazard(z)
+          ? 0
+          : poisonousHazard(z)
+            ? 3
+            : z.kind === 'boss-soul'
+              ? 4
+              : z.kind === 'boss-rift'
+                ? 5
+                : ['boss-judgement', 'boss-thunder'].includes(z.kind)
+                  ? 6
+                  : -1;
+    add(
+      z,
+      2,
+      z.damage * (poisonousHazard(z) ? g.medicine.poison : 1),
+      id,
+      z.kind === 'boss-flame' || (g.stage === 1 && z.kind === 'enemy-firepath'),
+    );
+  }
+  if (!sites.some((s) => s.id !== -1 && s.id !== 1 && s.id !== 6)) return;
+  if (
+    sites.length < 2 ||
+    sites.every((s) => s.d === sites[0].d && s.id === sites[0].id && s.burn === sites[0].burn)
+  )
+    return;
+  const frameSites = Array.from({ length: frames }, () => []);
+  for (const s of sites) {
+    const b = s.obj,
+      k = s.k;
+    let x = b.x,
+      y = b.y,
+      vx = b.vx,
+      vy = b.vy;
+    let z = k === 2 ? { ...b } : null;
+    for (let i = 1; i <= frames; i++) {
+      const t = i * dt;
+      let a = {
+        ...s,
+        x,
+        y,
+        rad: b.radius + (k === 0 ? 13 : k === 1 ? 12 : 8),
+        ox: x,
+        oy: y,
+        zone: false,
+        sword: false,
+        damage: true,
+        control: false,
+      };
+      if (k === 0) {
+        if ((b.windup ?? 0) > t) {
+          /* stationary */
+        } else if (b.charge > 0) {
+          const from = Math.min(b.boss ? 0.7 : 0.55, b.charge),
+            to = Math.min(from, Math.max(0, b.charge - t));
+          x = b.x + (from - to) * (b.boss ? 820 : 380) * b.dx;
+          y = b.y + (from - to) * (b.boss ? 820 : 380) * b.dy;
+        } else {
+          const d = Math.hypot(b.x - p.x, b.y - p.y) || 1;
+          const retreat =
+            !b.boss && ['ranged', 'volley', 'nova', 'summon'].includes(ENEMIES[b.type].behavior);
+          const local =
+            retreat && ['roots', 'frost', 'miasma', 'storm'].includes(g.enemyTactics(b.type).skill);
+          const m = retreat && d < (local ? 160 : 240) ? (d < (local ? 110 : 160) ? -0.4 : 0) : 1;
+          const vel = b.speed * (b.slow > t ? 0.35 : 1) * m;
+          x = b.x + ((p.x - b.x) / d) * vel * t;
+          y = b.y + ((p.y - b.y) / d) * vel * t;
+        }
+      } else if (k === 1) {
+        if (b.life <= t) break;
+        if (b.bossMotion) {
+          let pose = bossShotPose(b, b.age + t);
+          x = pose.x;
+          y = pose.y;
+          if (!pose.active) continue;
+          a.sword = b.bossMotion.kind === 'sword';
+          if (a.sword) {
+            let prev = bossShotPose(b, b.age + t - dt);
+            a.ox = prev.x;
+            a.oy = prev.y;
+          }
+        } else {
+          if (b.bossStage === 4) {
+            const turn = Math.min(dt, Math.max(0, 1.2 - (b.age + t - dt))) * 0.55,
+              ov = vx;
+            vx = ov * Math.cos(turn) - vy * Math.sin(turn);
+            vy = ov * Math.sin(turn) + vy * Math.cos(turn);
+          }
+          x += vx * dt;
+          y += vy * dt;
+        }
+      } else {
+        if (z.delay > 0) {
+          z.delay -= dt;
+          continue;
+        }
+        if (z.vx !== undefined) {
+          z.x += z.vx * dt;
+          z.y += z.vy * dt;
+          if (z.endX !== undefined) {
+            z.endX += z.vx * dt;
+            z.endY += z.vy * dt;
+          }
+        }
+        rotateZone(z, dt);
+        z.life -= dt;
+        z.tick -= dt;
+        if (z.life <= 0) break;
+        if (z.kind === 'boss-sweep') {
+          z.hitCooldown = Math.max(0, (z.hitCooldown ?? 0) - dt);
+          a.damage = !z.hitCooldown;
+        } else {
+          a.control = bindingHazard(z) || slowingHazard(z) || entanglingHazard(z);
+          a.damage = z.tick <= 0;
+          if (a.damage) z.tick = 0.5;
+        }
+        if (!a.damage && !a.control) continue;
+        a.zone = { ...z };
+        x = z.x;
+        y = z.y;
+      }
+      a.x = x;
+      a.y = y;
+      frameSites[i - 1].push(a);
+    }
+  }
+  function outcome(v) {
+    let cc = 0;
+    for (let i = 0; i < frames; i++) {
+      const t = (i + 1) * dt,
+        x = p.x + v.x * speed * t,
+        y = p.y + v.y * speed * t;
+      for (const a of frameSites[i]) {
+        if (
+          a.zone
+            ? hazardDistance(a.zone, { x, y }) >= a.rad ||
+              (a.zone.spinCenter &&
+                Math.hypot(x - a.zone.spinCenter.x, y - a.zone.spinCenter.y) < a.zone.spinInner)
+            : a.sword
+              ? segmentDistance({ x, y }, { x: a.ox, y: a.oy }, a) >= a.rad
+              : (a.x - x) ** 2 + (a.y - y) ** 2 >= a.rad * a.rad
+        )
+          continue;
+        const severity = controlCost(g, a.id, t);
+        if (a.control) cc = Math.max(cc, severity);
+        if (a.damage) {
+          const hp = a.d * (1 + (a.burn && g.burning.life <= t ? 0.2 : 0));
+          return {
+            d: hp,
+            instant: a.d,
+            cc: Math.max(cc, severity),
+            k: a.k,
+            tag: a.k === 0 ? 'contact' : a.k === 2 ? a.obj.kind : 'shot' + a.id,
+            t,
+          };
+        }
+      }
+    }
+    return null;
+  }
+  const base = outcome(old);
+  if (
+    !base ||
+    !base.d ||
+    !['boss-rift', 'enemy-thunderpath', 'shot5'].includes(base.tag) ||
+    base.cc < 0.08
+  )
+    return;
+  const ranked = [{ v: old, hit: base }];
+  for (const v of moves) {
+    const h = outcome(v);
+    if (!h || !h.d) return;
+    ranked.push({ v, hit: h });
+  }
+  {
+    const cost = (h) => (h.instant >= p.hp ? 1e6 : 0) + h.d / Math.max(1, p.hp) + h.cc;
+    let record = cost(base),
+      best = ranked[0];
+    for (const r of ranked.slice(1)) {
+      const h = r.hit;
+      if (h.d > base.d + 1e-8) continue;
+      const a = cost(h);
+      if (
+        a < record - 1e-9 ||
+        (best.v !== old &&
+          Math.abs(a - record) < 1e-9 &&
+          r.v.x * old.x + r.v.y * old.y > best.v.x * old.x + best.v.y * old.y)
+      ) {
+        best = r;
+        record = a;
+      }
+    }
+    if (best.v !== old && record + 0.015 < cost(base)) return { base, best };
+  }
+}
+
+// Only used on this research branch. The normal balancing protocol still drives the game, including retries.
+function avoidBind(g: Game, old: { x: number; y: number }) {
+  if (
+    g.immobilized > 0 ||
+    g.player.invincible > 0 ||
+    (!g.bossSpawned &&
+      !g.zones.some((z) => z.hostile && z.kind === 'enemy-thunderpath') &&
+      !g.shots.some((b) => b.kind === 'hostile' && b.bossStage === 5))
+  )
+    return old;
+  if (
+    !g.zones.some(
+      (z) =>
+        z.hostile &&
+        (z.kind === 'boss-rift' || z.kind === 'enemy-thunderpath') &&
+        z.delay <= 4 / 30,
+    ) &&
+    !g.shots.some((b) => b.kind === 'hostile' && b.bossStage === 5)
+  )
+    return old;
+  const choice = chooseLighterHit(g, old);
+  if (
+    !choice ||
+    choice.best.hit.cc > 0 ||
+    choice.best.hit.d > choice.base.d ||
+    choice.best.hit.instant >= g.player.hp
+  )
+    return old;
+  return choice.best.v;
+}
+
 function fight(save: SaveData, stage: number, attempt: number, c: BalanceCase, ledger: Ledger) {
   const random = seeded(c.seed * 104729 + attempt * 101 + stage * 15485863);
   let g = new Game(save, stage, c.difficulty, random);
@@ -402,7 +714,7 @@ function fight(save: SaveData, stage: number, attempt: number, c: BalanceCase, l
     }
     if (g.state === 'won' || g.state === 'lost') continue;
     assert.equal(g.state, 'playing');
-    if (frame % 4 === 0) g.input = autoplayInput(g);
+    if (frame % 4 === 0) g.input = avoidBind(g, autoplayInput(g));
     g.update(1 / 30);
     frame++;
     observeBossDeaths();
