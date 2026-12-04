@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../../src/battle/game.ts';
 import {
+  clearEndlessBest,
   ENDLESS,
   betterEndless,
   endlessPassivePool,
@@ -13,7 +14,12 @@ import {
   writeEndlessLoadout,
   type EndlessLoadout,
 } from '../../src/battle/endless.ts';
-import { beginEndless, endlessLoadoutBody, setEndlessStart } from '../../src/battle/scene-flow.ts';
+import {
+  beginEndless,
+  endlessLoadoutBody,
+  resetEndlessBest,
+  setEndlessStart,
+} from '../../src/battle/scene-flow.ts';
 import { nextSceneShift, sceneShiftRadius } from '../../src/battle/scene-shift.ts';
 import { enemyCombatStats } from '../../src/battle/enemy-stats.ts';
 import { bossSkillCooldown } from '../../src/battle/boss-skills.ts';
@@ -56,6 +62,7 @@ function withStorage<T>(
   storage: {
     getItem: (key: string) => string | null;
     setItem: (key: string, value: string) => void;
+    removeItem: (key: string) => void;
   },
   run: () => T,
 ): T {
@@ -73,6 +80,7 @@ function memoryStorage(values = new Map<string, string>()) {
     values,
     getItem: (key: string) => values.get(key) ?? null,
     setItem: (key: string, value: string) => void values.set(key, value),
+    removeItem: (key: string) => void values.delete(key),
   };
 }
 
@@ -250,6 +258,80 @@ test('配装法宝卡标注可觉醒的功法', () => {
   assert.ok(names.length > 0);
   assert.match(card, /class="endless-awaken"/);
   for (const name of names) assert.ok(card.includes(name), name);
+});
+
+test('本机最佳重置按钮、确认行与取消', () => {
+  const save = immortalSave();
+  const selection = { weapons: [save.starter], passives: [] };
+  withStorage(memoryStorage(), () => {
+    const empty = endlessLoadoutBody(save, selection);
+    assert.ok(!empty.includes('endless-reset-best'));
+    writeEndlessBest({ round: 3, seconds: 120, bosses: 6, at: 1 });
+    const body = endlessLoadoutBody(save, selection);
+    assert.match(body, /data-action="endless-reset-best"[^>]*>重置</);
+    const confirm = endlessLoadoutBody(save, selection, false, true);
+    assert.ok(
+      confirm.includes('重置后本机最佳清空，只能从第 1 轮重新开局；劫海榜上的成绩不受影响。'),
+    );
+    assert.match(confirm, /data-action="endless-reset-best-confirm"[^>]*>确认重置</);
+    assert.match(confirm, /data-action="endless-reset-best-cancel"[^>]*>取消</);
+    assert.ok(!confirm.includes('本机最佳 ·'));
+  });
+});
+
+test('重置清除本机最佳与配装起始轮次，保留法宝功法与上传记录', () => {
+  const save = immortalSave();
+  const selection = { weapons: [save.starter], passives: [] };
+  withStorage(memoryStorage(), () => {
+    writeEndlessBest({ round: 3, seconds: 120, bosses: 6, at: 1 });
+    writeEndlessLoadout({ weapons: [save.starter], passives: [], start: 3 });
+    localStorage.setItem(
+      'qinglan-endless-uploaded',
+      JSON.stringify({ round: 3, seconds: 120, bosses: 6, at: 1, start: 1 }),
+    );
+    const uploaded = localStorage.getItem('qinglan-endless-uploaded');
+    const shell = {
+      endlessStart: 3,
+      endlessResetConfirm: true,
+      renders: 0,
+      renderPanel() {
+        this.renders++;
+      },
+    } as unknown as ActionShell & { renders: number };
+    resetEndlessBest(shell);
+    assert.equal(readEndlessBest(), null);
+    assert.equal(shell.endlessStart, 1);
+    assert.equal(shell.endlessResetConfirm, false);
+    assert.equal(shell.renders, 1);
+    assert.deepEqual(readEndlessLoadout(), {
+      weapons: [save.starter],
+      passives: [],
+      start: 1,
+    });
+    assert.equal(localStorage.getItem('qinglan-endless-uploaded'), uploaded);
+    assert.ok(!endlessLoadoutBody(save, selection).includes('起始轮次'));
+  });
+});
+
+test('重置后重新打出最佳，起始轮次再次出现', () => {
+  const save = immortalSave();
+  const selection = { weapons: [save.starter], passives: [] };
+  withStorage(memoryStorage(), () => {
+    clearEndlessBest();
+    assert.ok(!endlessLoadoutBody(save, selection).includes('起始轮次'));
+    writeEndlessBest({ round: 3, seconds: 120, bosses: 6, at: 1 });
+    const body = endlessLoadoutBody(save, { ...selection, start: 3 });
+    assert.ok(body.includes('起始轮次'));
+    assert.ok(body.includes('从第 3 轮'));
+  });
+});
+
+test('存储不可用时清除本机最佳不抛出', () => {
+  const storage = memoryStorage();
+  storage.removeItem = () => {
+    throw Error('storage blocked');
+  };
+  withStorage(storage, () => assert.doesNotThrow(() => clearEndlessBest()));
 });
 
 test('beginEndless 在起始轮次非法时回退第 1 轮，合法时按最佳轮次开局', () => {

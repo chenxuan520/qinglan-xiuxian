@@ -766,6 +766,23 @@
   cursor: default;
   opacity: 0.5;
 }
+.text-link {
+  display: inline-block;
+  padding: 2px 6px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  cursor: pointer;
+}
+.text-link:hover {
+  color: var(--gold);
+}
+.text-link:disabled {
+  cursor: default;
+  opacity: 0.5;
+}
 .choice-row {
   display: flex;
   gap: 10px;

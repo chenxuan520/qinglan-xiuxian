@@ -384,7 +384,8 @@ let panel = '',
   settled = false;
 let endlessWeapons: string[] = [],
   endlessPassives: string[] = [],
-  endlessStart = 1;
+  endlessStart = 1,
+  endlessResetConfirm = false;
 let journeyCardReturn:
   | 'chronicle'
   | 'lifespan-farewell'
@@ -2092,6 +2093,8 @@ function shellBindings(): ActionShell {
     set endlessPassives(next) { endlessPassives = next; },
     get endlessStart() { return endlessStart; },
     set endlessStart(next) { endlessStart = next; },
+    get endlessResetConfirm() { return endlessResetConfirm; },
+    set endlessResetConfirm(next) { endlessResetConfirm = next; },
     get document() { return document; },
     get downloadJson() { return downloadJson; },
     get endLifetime() { return endLifetime; },

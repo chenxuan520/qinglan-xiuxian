@@ -27,6 +27,7 @@ import {
 } from '../core/data.ts';
 import { icon } from '../core/icons.ts';
 import {
+  clearEndlessBest,
   endlessPassivePool,
   endlessPath,
   endlessWeaponPool,
@@ -1160,6 +1161,7 @@ export function endlessLoadoutBody(
   save: SaveData,
   selection: EndlessLoadout,
   showBoard = false,
+  resetConfirm = false,
 ): string {
   const path = endlessPath(save);
   const weaponPool = endlessWeaponPool(save, path);
@@ -1199,9 +1201,15 @@ export function endlessLoadoutBody(
     })
     .join('');
   const best = readEndlessBest();
-  const bestNote = best
-    ? `<p class="panel-note">本机最佳 · 第 ${best.round} 轮 · ${formatTime(best.seconds)} · ${best.bosses} 位妖王${best.start && best.start > 1 ? ` · 自第 ${best.start} 轮起` : ''}</p>`
+  const bestText = best
+    ? `本机最佳 · 第 ${best.round} 轮 · ${formatTime(best.seconds)} · ${best.bosses} 位妖王${best.start && best.start > 1 ? ` · 自第 ${best.start} 轮起` : ''}`
     : '';
+  const bestNote =
+    resetConfirm && best
+      ? `<p class="panel-note">重置后本机最佳清空，只能从第 1 轮重新开局；劫海榜上的成绩不受影响。 <button class="text-link" data-action="endless-reset-best-confirm">确认重置</button> <button class="text-link" data-action="endless-reset-best-cancel">取消</button></p>`
+      : best
+        ? `<p class="panel-note">${bestText} <button class="text-link" data-action="endless-reset-best">重置</button></p>`
+        : '';
   const bestLine = showBoard
     ? `<div class="endless-best">${bestNote}<button class="secondary-button endless-board-link" data-action="endless-board">劫海榜</button></div>`
     : bestNote;
@@ -1222,6 +1230,7 @@ function renderEndlessLoadout(shell: ActionShell) {
       start: shell.endlessStart,
     },
     shell.rankingEnabled?.() ?? false,
+    shell.endlessResetConfirm,
   );
   panelFrame(shell, '劫海试剑', '择器入劫', body, true);
 }
@@ -1242,6 +1251,16 @@ export function setEndlessStart(shell: ActionShell, round: number) {
   if (round !== 1 && (!best || best.round < 2 || round !== best.round)) return;
   shell.endlessStart = round;
   renderEndlessKeepingGridScroll(shell);
+}
+
+/** 清除本机最佳，并把记住的配装起始轮次收回第 1 轮；法宝与功法选择保留。 */
+export function resetEndlessBest(shell: ActionShell) {
+  clearEndlessBest();
+  shell.endlessStart = 1;
+  shell.endlessResetConfirm = false;
+  const stored = readEndlessLoadout();
+  if (stored) writeEndlessLoadout({ ...stored, start: 1 });
+  shell.renderPanel();
 }
 
 /** 从藏器阁入口打开配装面板，并预选上次仍可用的配装。 */
@@ -1272,6 +1291,7 @@ export function openEndlessPanel(shell: ActionShell) {
     .slice(0, Math.max(0, MAX_PASSIVES - (member ? 1 : 0)));
   const best = readEndlessBest();
   shell.endlessStart = best && best.round >= 2 && stored?.start === best.round ? best.round : 1;
+  shell.endlessResetConfirm = false;
   shell.panel = 'endless';
   shell.renderPanel();
 }

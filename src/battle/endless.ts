@@ -45,6 +45,7 @@ export function endlessPassivePool(path: CultivationPath): string[] {
 type EndlessStorage = {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
+  removeItem(key: string): void;
 };
 
 function storage(): EndlessStorage | null {
@@ -93,6 +94,15 @@ export function writeEndlessBest(record: EndlessRecord): void {
     storage()?.setItem(ENDLESS.storageKey, JSON.stringify(record));
   } catch {
     // 本机存档不可用时只是不显示最佳，不影响试剑。
+  }
+}
+
+/** 清除本机最佳（全部 try/catch，失败不抛出） */
+export function clearEndlessBest(): void {
+  try {
+    storage()?.removeItem(ENDLESS.storageKey);
+  } catch {
+    // 存储不可用时视为无记录
   }
 }
 
