@@ -18,6 +18,8 @@ import type { Enemy, Game, Point, Shot } from './game.ts';
 import { spriteFrame } from './sprites.ts';
 import { assetUrl } from '../core/asset-url.ts';
 import { sceneAssets } from './scene-assets.ts';
+import { ENDLESS } from './endless.ts';
+import { nextSceneShift, sceneShiftRadius, type SceneShift } from './scene-shift.ts';
 
 import { drawPlayerFormation } from './player-formation.ts';
 import { playerHomeOffset, playerSpriteFrame } from './player-appearance.ts';
@@ -54,6 +56,7 @@ export class Renderer {
   private shade: CanvasGradient | null = null;
   private dangerShade: CanvasGradient | null = null;
   private previewShade: CanvasGradient | null = null;
+  private sceneShift: SceneShift | null = null;
   private reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
   private coarsePointer = window.matchMedia('(pointer: coarse)');
   private resolution = new BattleResolution();
@@ -197,9 +200,52 @@ export class Renderer {
     c.translate(cx, cy);
     c.scale(s, s);
     c.translate(-camera.x, -camera.y);
-    if (this.tiles[stage]) {
-      c.fillStyle = this.tiles[stage];
-      c.fillRect(camera.x - w / s, camera.y - h / s, (w * 2) / s, (h * 2) / s);
+    const endless = !!game?.endless;
+    const shift = endless
+      ? (this.sceneShift = nextSceneShift(this.sceneShift, game!, stage, game!.time))
+      : null;
+    const duration = this.reducedMotion.matches ? 0.6 : ENDLESS.sceneShift;
+    const p = shift ? Math.min(1, Math.max(0, (game!.time - shift.since) / duration)) : 1;
+    const x0 = camera.x - w / s,
+      y0 = camera.y - h / s,
+      ww = (w * 2) / s,
+      hh = (h * 2) / s;
+    const paint = (index: number) => {
+      if (!this.tiles[index]) return;
+      c.fillStyle = this.tiles[index];
+      c.fillRect(x0, y0, ww, hh);
+    };
+    if (!shift || p >= 1 || shift.from === shift.to) paint(stage);
+    else if (this.reducedMotion.matches) {
+      paint(shift.from);
+      c.globalAlpha = p;
+      paint(shift.to);
+      c.globalAlpha = 1;
+    } else {
+      paint(shift.from);
+      // 先慢后快再慢：中段圆形边界清晰可见，起止都柔和。
+      const radius = sceneShiftRadius(p, w, h, s);
+      c.save();
+      c.beginPath();
+      c.arc(camera.x, camera.y, radius, 0, TAU);
+      c.clip();
+      paint(shift.to);
+      c.restore();
+      // 新境边缘光环：随展开逐渐淡去。
+      c.save();
+      c.strokeStyle = STAGES[shift.to].color;
+      c.shadowColor = STAGES[shift.to].color;
+      c.shadowBlur = 12;
+      c.globalAlpha = 0.85 * (1 - p);
+      c.lineWidth = 3;
+      c.beginPath();
+      c.arc(camera.x, camera.y, radius, 0, TAU);
+      c.stroke();
+      c.lineWidth = 1;
+      c.beginPath();
+      c.arc(camera.x, camera.y, Math.max(0, radius - 8), 0, TAU);
+      c.stroke();
+      c.restore();
     }
     c.fillStyle = '#04171920';
     c.fillRect(camera.x - w / s, camera.y - h / s, (w * 2) / s, (h * 2) / s);

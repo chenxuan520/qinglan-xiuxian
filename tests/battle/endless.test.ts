@@ -14,6 +14,7 @@ import {
   type EndlessLoadout,
 } from '../../src/battle/endless.ts';
 import { beginEndless, endlessLoadoutBody, setEndlessStart } from '../../src/battle/scene-flow.ts';
+import { nextSceneShift, sceneShiftRadius } from '../../src/battle/scene-shift.ts';
 import { enemyCombatStats } from '../../src/battle/enemy-stats.ts';
 import { bossSkillCooldown } from '../../src/battle/boss-skills.ts';
 import { catalogPanel } from '../../src/content/catalog-ui.ts';
@@ -460,6 +461,77 @@ test('出招间隔按轮次缩短，封底 0.5；六王独立出招', () => {
   // 同时在场的六王各自持有独立冷却，不共享节拍。
   const cooldowns = new Set(kings(late.g).map((e) => e.cooldown.toFixed(6)));
   assert.ok(cooldowns.size >= 1);
+});
+
+test('换境在轮间休息最后1.5秒切到下一境，播报踏入并在六王登场后保持一致', () => {
+  const save = immortalSave();
+  const g = Game.createEndless(save, loadout(save), () => 0.5);
+  g.player.invincible = 1e9;
+  advance(g, 1.1);
+  for (const e of kings(g)) g.hitEnemy(e, e.maxHp * 2, false, 'sword');
+  advance(g, 3.1);
+  const boss = sovereign(g);
+  assert.ok(boss);
+  g.hitEnemy(boss!, boss!.maxHp * 2, false, 'sword');
+  advance(g, 0.05);
+  assert.equal(g.sceneStage, 0);
+  advance(g, ENDLESS.sceneShift - 0.1);
+  assert.equal(g.sceneStage, 0);
+  assert.ok(!g.notice.includes('踏入'));
+  advance(g, 0.2);
+  assert.equal(g.sceneStage, 1);
+  assert.match(g.notice, /踏入 · 落霞古墟/);
+  advance(g, 1.5);
+  assert.equal(g.endlessRound, 2);
+  assert.equal(g.sceneStage, 1);
+});
+
+test('第7轮起停在万劫归墟，不播报踏入', () => {
+  const save = immortalSave();
+  const g = Game.createEndless(save, loadout(save), () => 0.5);
+  const state = g as unknown as {
+    endlessWave: number;
+    endlessNext: 'kings';
+    endlessSceneAnnounced: boolean;
+  };
+  state.endlessWave = 1;
+  state.endlessNext = 'kings';
+  state.endlessSceneAnnounced = false;
+  g.endlessPhase = 'rest';
+  g.endlessRound = 7;
+  g.endlessNextAt = g.time + 3;
+  advance(g, ENDLESS.sceneShift + 0.1);
+  assert.equal(g.sceneStage, FINAL_TRIAL_STAGE);
+  assert.ok(!g.notice.includes('踏入'));
+});
+
+test('nextSceneShift 首帧定格、目标变化才记录起始时间、新局重置', () => {
+  const game = {};
+  const first = nextSceneShift(null, game, 0, 10);
+  assert.deepEqual(first, { game, from: 0, to: 0, since: -Infinity });
+  assert.equal(nextSceneShift(first, game, 0, 11), first);
+  const changed = nextSceneShift(first, game, 1, 11);
+  assert.deepEqual(changed, { game, from: 0, to: 1, since: 11 });
+  assert.equal(nextSceneShift(changed, game, 1, 12), changed);
+  const other = {};
+  assert.deepEqual(nextSceneShift(changed, other, 2, 13), {
+    game: other,
+    from: 2,
+    to: 2,
+    since: -Infinity,
+  });
+});
+
+test('换境半径前半程收在短边内，p=0.5 完整一圈可见，p=1 覆盖四角', () => {
+  const width = 390,
+    height = 844,
+    scale = 1;
+  const fit = Math.min(width, height) / 2 / scale - 16 / scale;
+  const max = Math.hypot(width, height) / 2 / scale + 40;
+  assert.equal(sceneShiftRadius(0, width, height, scale), 0);
+  assert.ok(Math.abs(sceneShiftRadius(0.25, width, height, scale) - fit * 0.5) < 1e-9);
+  assert.ok(Math.abs(sceneShiftRadius(0.5, width, height, scale) - fit) < 1e-9);
+  assert.ok(Math.abs(sceneShiftRadius(1, width, height, scale) - max) < 1e-9);
 });
 
 test('妖王死亡无掉落、不写纪事、不改轮转进度、永不判胜', () => {

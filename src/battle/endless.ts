@@ -8,6 +8,7 @@ export const ENDLESS = {
   cooldownGrowth: 0.95, // 每轮妖王常规出招间隔乘数
   cooldownFloor: 0.5, // 出招间隔倍率下限
   roundDelay: 3, // 六王全灭→仙尊、仙尊→下一轮的间隔（秒）
+  sceneShift: 1.5, // 轮间休息最后几秒展开新境（须 ≤ roundDelay）
   storageKey: 'qinglan-endless-best',
 } as const;
 

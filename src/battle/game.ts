@@ -222,6 +222,7 @@ export class Game {
   endlessBosses = 0;
   private endlessNext: 'kings' | 'sovereign' = 'kings';
   private endlessWave = 0;
+  private endlessSceneAnnounced = false;
   private altarRandom: () => number;
   cacheChallenge: CacheChallenge | null = null;
   private cacheApproachStartedAt: number | null = null;
@@ -362,9 +363,15 @@ export class Game {
     if (this.endless) return `劫海试剑 · 第 ${this.endlessRound} 轮`;
     return this.tribulation ? `天劫 · 第 ${this.tribulation} 劫` : STAGES[this.stage].name;
   }
-  /** 背景所用的境：无尽模式每轮换下一境，第 7 轮起停在万劫归墟 */
+  /** 背景所用的境：无尽模式每轮换下一境（轮间休息最后 sceneShift 秒即切到下一境），第 7 轮起停在万劫归墟 */
   get sceneStage() {
-    return this.endless ? Math.min(this.endlessRound - 1, FINAL_TRIAL_STAGE) : this.stage;
+    if (!this.endless) return this.stage;
+    const upcoming =
+      this.endlessPhase === 'rest' &&
+      this.endlessNext === 'kings' &&
+      this.endlessWave > 0 &&
+      this.time >= this.endlessNextAt - ENDLESS.sceneShift;
+    return Math.min(this.endlessRound - 1 + (upcoming ? 1 : 0), FINAL_TRIAL_STAGE);
   }
   get tribulationVulnerable() {
     return this.tribulation > 0 && this.tribulationStep === 0 && this.time > 1.2;
@@ -429,6 +436,7 @@ export class Game {
     g.endlessNext = 'kings';
     g.endlessPhase = 'rest';
     g.endlessNextAt = 1;
+    g.endlessSceneAnnounced = false;
     g.nextTrialBossAt = Number.POSITIVE_INFINITY; // 无尽模式不走终关的定时妖王预告
     g.announce(`劫海试剑 · 第 ${start} 轮`);
     return g;
@@ -1307,6 +1315,17 @@ export class Game {
   }
   private updateEndless() {
     if (this.endlessPhase === 'rest') {
+      if (
+        this.endlessNext === 'kings' &&
+        this.endlessWave > 0 &&
+        !this.endlessSceneAnnounced &&
+        this.time >= this.endlessNextAt - ENDLESS.sceneShift
+      ) {
+        this.endlessSceneAnnounced = true;
+        const to = Math.min(this.endlessRound, FINAL_TRIAL_STAGE);
+        if (to !== Math.min(this.endlessRound - 1, FINAL_TRIAL_STAGE))
+          this.announce(`踏入 · ${STAGES[to].name}`);
+      }
       if (this.time < this.endlessNextAt) return;
       if (this.endlessNext === 'sovereign') this.spawnEndlessSovereign();
       else this.spawnEndlessKings();
@@ -1330,6 +1349,7 @@ export class Game {
     }
   }
   private spawnEndlessKings() {
+    this.endlessSceneAnnounced = false;
     this.endlessWave++;
     if (this.endlessWave > 1) this.endlessRound++;
     const round = this.endlessRound;
