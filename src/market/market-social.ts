@@ -7,7 +7,14 @@ import {
 } from '../items/curio-data.ts';
 import { trainingEffect } from '../items/training.ts';
 import { debateQuote } from './market-debate.ts';
-import { FINAL_TRIAL_STAGE, TREASURES, treasure, spiritRootInfo, pathInfo } from '../core/data.ts';
+import {
+  FINAL_TRIAL_STAGE,
+  TREASURES,
+  treasure,
+  spiritRootInfo,
+  spiritRootTitle,
+  pathInfo,
+} from '../core/data.ts';
 import { MEDICINES, medicineInfo } from '../items/medicine-data.ts';
 import {
   forgeDamageBonus,
@@ -156,7 +163,6 @@ export function debateMarket(
   const reward = debateQuote(save, id, choice)!;
   const n = npc(save, id);
   const player = realmInfo(save.cultivation, save.completed.includes(FINAL_TRIAL_STAGE)).index;
-  const root = spiritRootInfo(save.spiritRoot);
   const item = treasure(save.starter);
   const opening =
     n.realmIndex > player
@@ -190,7 +196,7 @@ export function debateMarket(
     rememberMarketContact(save, id)!.debateGiftAt = save.age;
   }
   save.mortal.marketSocial!.lastDebateAt = save.age;
-  const text = `与${n.name}论道一年，${opening}。${root.name} · ${pathInfo(save.path).name} · 本命${item.name}。${rootLine}${advice}${reward.kind === 'recipe' ? (reward.exchange ? `你向对方讲授《${medicineInfo(reward.exchange)!.name}》丹方，换得《${medicineInfo(reward.id)!.name}》丹方。` : `你支付${reward.price}灵石，抄录了《${medicineInfo(reward.id)!.name}》丹方。`) : reward.kind === 'medicine' ? `旧识以${medicineInfo(reward.id)!.name}一份答谢当年相助，已收入丹囊；这份谢礼他只送这一回。` : '此番交流修行取舍，未获赠丹药或丹方，修为与属性不变。'}`;
+  const text = `与${n.name}论道一年，${opening}。${spiritRootTitle(save.spiritRoot, save.rootElements)} · ${pathInfo(save.path).name} · 本命${item.name}。${rootLine}${advice}${reward.kind === 'recipe' ? (reward.exchange ? `你向对方讲授《${medicineInfo(reward.exchange)!.name}》丹方，换得《${medicineInfo(reward.id)!.name}》丹方。` : `你支付${reward.price}灵石，抄录了《${medicineInfo(reward.id)!.name}》丹方。`) : reward.kind === 'medicine' ? `旧识以${medicineInfo(reward.id)!.name}一份答谢当年相助，已收入丹囊；这份谢礼他只送这一回。` : '此番交流修行取舍，未获赠丹药或丹方，修为与属性不变。'}`;
   return log(save, id, 'debate', text);
 }
 export function marketRequest(save: SaveData, id: MarketCultivatorId) {

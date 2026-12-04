@@ -168,6 +168,19 @@ svg {
   color: var(--element-color);
   font-weight: 600;
 }
+.root-variant-mark {
+  display: inline;
+  margin-left: 2px;
+  font-size: 8px;
+  line-height: 1;
+  vertical-align: super;
+}
+.spirit-root-summary .root-variant-mark {
+  display: inline;
+  font-size: 8px;
+  line-height: 1;
+  vertical-align: super;
+}
 .root-node.is-active .root-orb {
   border-color: var(--element-color);
   background: radial-gradient(circle at 35% 28%, #fffff4, var(--element-color) 35%, #284d42 100%);

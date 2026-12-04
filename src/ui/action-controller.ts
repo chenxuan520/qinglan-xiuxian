@@ -350,6 +350,7 @@ export interface ActionShell {
   readonly showTownEvent: (npc: TownResident) => void;
   readonly soundSettings: SoundSettings;
   readonly spiritRootInfo: typeof spiritRootInfo;
+  readonly spiritRootTitle: (root: string, elements: readonly string[]) => string;
   readonly startRun: (replacePending?: boolean) => void;
   storageAvailable: boolean;
   readonly structuredClone: typeof structuredClone;
@@ -1609,7 +1610,7 @@ function handleRewardAd(shell: ActionShell, action: string, id?: string): boolea
     shell.closeRewardAd();
     shell.toast(
       kind === 'root'
-        ? `${shell.spiritRootInfo(shell.save.spiritRoot).name}已成 · ${shell.treasure(shell.save.starter).name}为本命 · 下次历练生效`
+        ? `${shell.spiritRootTitle(shell.save.spiritRoot, shell.save.rootElements)}已成 · ${shell.treasure(shell.save.starter).name}为本命 · 下次历练生效`
         : `仙缘补给 · 灵石 +${supplies.stones} · 玄铁 +${supplies.iron}`,
     );
     return true;

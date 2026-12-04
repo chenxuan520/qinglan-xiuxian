@@ -112,6 +112,38 @@ export const ELEMENTS = [
 ] as const;
 export type ElementId = (typeof ELEMENTS)[number]['id'];
 export const elementInfo = (id: ElementId) => ELEMENTS.find((e) => e.id === id)!;
+/** 异灵根依所属五行的异名；本质仍属该行，只用于显示。 */
+export const VARIANT_ROOT_NAMES: Record<ElementId, string> = {
+  metal: '雷',
+  wood: '风',
+  water: '冰',
+  fire: '血',
+  earth: '暗',
+};
+/** 玩家可见的灵根名：异灵根显示异名（如「冰灵根」），其他灵根同 spiritRootInfo(root).name */
+export function spiritRootTitle(root: string, elements: readonly string[]): string {
+  const element = elements[0] as ElementId | undefined;
+  if (
+    root === 'variant' &&
+    elements.length === 1 &&
+    element &&
+    Object.hasOwn(VARIANT_ROOT_NAMES, element)
+  )
+    return `${VARIANT_ROOT_NAMES[element]}灵根`;
+  return spiritRootInfo(root).name;
+}
+/** 异灵根的补充说明（如「异灵根 · 水之异」）；其他灵根返回空字符串 */
+export function spiritRootNote(root: string, elements: readonly string[]): string {
+  const element = elements[0] as ElementId | undefined;
+  if (
+    root !== 'variant' ||
+    elements.length !== 1 ||
+    !element ||
+    !Object.hasOwn(VARIANT_ROOT_NAMES, element)
+  )
+    return '';
+  return `异灵根 · ${elementInfo(element).name}之异`;
+}
 export function rootElementsFor(
   root: SpiritRootId,
   existing: unknown = [],

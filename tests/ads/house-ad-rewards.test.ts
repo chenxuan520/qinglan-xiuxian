@@ -13,7 +13,7 @@ import {
   extendLifespan,
   tribulationDue,
 } from '../../src/core/progress.ts';
-import { adSupplies, TREASURES, spiritRootInfo } from '../../src/core/data.ts';
+import { adSupplies, TREASURES, spiritRootInfo, spiritRootTitle } from '../../src/core/data.ts';
 const source = readFileSync(new URL('../../src/ui/action-controller.ts', import.meta.url), 'utf8');
 const ast = ts.createSourceFile(
   'controller.ts',
@@ -65,6 +65,7 @@ function harness(kind: string, location = 'idle') {
     attuneSpiritRoot,
     adSupplies,
     spiritRootInfo,
+    spiritRootTitle,
     extendLifespan,
     canClaimLifespanAd,
     claimSuppliesReward,

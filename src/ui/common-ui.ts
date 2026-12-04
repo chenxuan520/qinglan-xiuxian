@@ -9,6 +9,9 @@ import {
   STAGE_YEARS_PER_MINUTE,
   FINAL_TRIAL_STAGE,
   spiritRootInfo,
+  spiritRootTitle,
+  spiritRootNote,
+  VARIANT_ROOT_NAMES,
   elementInfo,
   weaponRootBonus,
   pathInfo,
@@ -124,6 +127,8 @@ export const ROOT_IMPRESSIONS: Record<SpiritRootId, { seal: string; verse: strin
 };
 export function spiritRootDiagram(save: SaveData, reveal = false) {
   const root = spiritRootInfo(save.spiritRoot);
+  const rootTitle = spiritRootTitle(save.spiritRoot, save.rootElements);
+  const note = spiritRootNote(save.spiritRoot, save.rootElements);
   const vertices = ELEMENTS.map((element, i) => {
     const angle = ((i * 72 - 90) * Math.PI) / 180;
     return {
@@ -133,12 +138,13 @@ export function spiritRootDiagram(save: SaveData, reveal = false) {
       active: save.rootElements.includes(element.id),
     };
   });
-  const rootLabel = `${root.name}；${vertices.map((e) => `${e.name}灵根${e.active ? '已显现' : '未显现'}`).join('，')}`;
-  return `<div class="root-pentagon" role="img" aria-label="${rootLabel}"><svg class="root-pentagon-lines" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="40"/><polygon points="${vertices.map((e) => `${e.x},${e.y}`).join(' ')}"/>${vertices.map((e) => `<path d="M50 50L${e.x} ${e.y}"/>`).join('')}</svg><div class="root-quality"><small>此世灵根</small><strong>${reveal ? ROOT_IMPRESSIONS[save.spiritRoot].seal : root.name}</strong><small>${reveal ? `${root.name} · ` : ''}${root.count ? `${root.count} 系共鸣` : '五行未显'}</small></div>${vertices.map((e) => `<span class="root-node${e.active ? ' is-active' : ''}" style="--root-x:${e.x}%;--root-y:${e.y}%;--element-color:${e.color}"><i class="root-orb"></i><span>${e.name}</span></span>`).join('')}</div>`;
+  const rootLabel = `${rootTitle}${note ? `；${note}` : ''}；${vertices.map((e) => `${e.name}灵根${e.active ? '已显现' : '未显现'}`).join('，')}`;
+  return `<div class="root-pentagon" role="img" aria-label="${rootLabel}"><svg class="root-pentagon-lines" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="40"/><polygon points="${vertices.map((e) => `${e.x},${e.y}`).join(' ')}"/>${vertices.map((e) => `<path d="M50 50L${e.x} ${e.y}"/>`).join('')}</svg><div class="root-quality"><small>此世灵根</small><strong>${reveal ? ROOT_IMPRESSIONS[save.spiritRoot].seal : rootTitle}</strong><small>${reveal ? `${rootTitle} · ` : ''}${root.count ? `${root.count} 系共鸣` : '五行未显'}</small></div>${vertices.map((e) => `<span class="root-node${e.active ? ' is-active' : ''}" style="--root-x:${e.x}%;--root-y:${e.y}%;--element-color:${e.color}"><i class="root-orb"></i><span>${e.name}</span>${save.spiritRoot === 'variant' && e.active && save.rootElements.length === 1 ? `<small class="root-variant-mark">${VARIANT_ROOT_NAMES[e.id]}</small>` : ''}</span>`).join('')}</div>`;
 }
 export function spiritRootEffects(save: SaveData) {
   const root = spiritRootInfo(save.spiritRoot);
-  return `灵气获取 · 修为积累 <b>${Math.round(root.rate * 100)}%</b><br>${root.count ? `对应属性法宝伤害 <b>+${root.damageBonus}%</b>` : '法宝伤害加成 <b>0%</b>'}<br>基础气血 <b>${root.baseHp}</b> · 基础回血 <b>${root.baseRegen.toFixed(2)}/秒</b><br>基础暴击 <b>${Math.round(root.baseCrit * 100)}%</b> · 基础移速 <b>${root.baseSpeed}</b><br>悟道前十阶每阶独立增伤 <b>+${root.powerPerLevel}%</b>`;
+  const note = spiritRootNote(save.spiritRoot, save.rootElements);
+  return `${note ? `<span class="panel-note">${note}</span><br>` : ''}灵气获取 · 修为积累 <b>${Math.round(root.rate * 100)}%</b><br>${root.count ? `对应属性法宝伤害 <b>+${root.damageBonus}%</b>` : '法宝伤害加成 <b>0%</b>'}<br>基础气血 <b>${root.baseHp}</b> · 基础回血 <b>${root.baseRegen.toFixed(2)}/秒</b><br>基础暴击 <b>${Math.round(root.baseCrit * 100)}%</b> · 基础移速 <b>${root.baseSpeed}</b><br>悟道前十阶每阶独立增伤 <b>+${root.powerPerLevel}%</b>`;
 }
 export function spiritRootSummary(save: SaveData, showAge = false) {
   const life = lifespanInfo(save);

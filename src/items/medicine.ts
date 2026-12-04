@@ -1,7 +1,7 @@
 import { curioAlchemy } from './curio-data.ts';
 import {
   rootElementsFor,
-  spiritRootInfo,
+  spiritRootTitle,
   elementInfo,
   treasure,
   type SpiritRootId,
@@ -95,7 +95,7 @@ export function useMedicine(
     );
     save.spiritRoot = root;
     save.adUsage = normalizeAdUsage(save.adUsage, root);
-    message = `补天有成 · ${spiritRootInfo(root).name} · ${save.rootElements.map((e) => elementInfo(e).name).join('、')}灵根`;
+    message = `补天有成 · ${spiritRootTitle(root, save.rootElements)} · ${save.rootElements.map((e) => elementInfo(e).name).join('、')}灵根`;
   } else if (id === 'huiyang') {
     const years = Math.round(lifespanInfo(save).base * 0.3);
     save.lifespanBonus += years;

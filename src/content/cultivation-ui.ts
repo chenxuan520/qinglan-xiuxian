@@ -1,4 +1,4 @@
-import { FINAL_TRIAL_STAGE, REALMS, spiritRootInfo } from '../core/data.ts';
+import { FINAL_TRIAL_STAGE, REALMS, spiritRootTitle } from '../core/data.ts';
 import {
   realmInfo,
   lifespanInfo,
@@ -51,7 +51,7 @@ export function cultivationPanel(save: SaveData, selectedStage: number): PanelDe
             powerLevel >= 20
               ? `当前增伤 +${Number(powerBonus.toFixed(2))}% · 全法宝`
               : `当前增伤 +${Number(powerBonus.toFixed(2))}% · 下一阶实际增伤 +${Number(nextPowerGain.toFixed(2))}%`,
-          detail: `${spiritRootInfo(save.spiritRoot).name} · 当前增伤 +${Number(powerBonus.toFixed(2))}%`,
+          detail: `${spiritRootTitle(save.spiritRoot, save.rootElements)} · 当前增伤 +${Number(powerBonus.toFixed(2))}%`,
         },
         {
           id: 'speed',
@@ -68,7 +68,7 @@ export function cultivationPanel(save: SaveData, selectedStage: number): PanelDe
       )
       .join(
         '',
-      )}</div><p class="panel-note">数值按当前搭配对比下一阶的新历练入场效果，本命按一重、未觉醒、非暴击计算；仅比较根基提升，药效仍随修习年岁流逝。</p><p class="panel-note">修习根基每阶消耗 ${trainingYears(save)} 年岁（${spiritRootInfo(save.spiritRoot).name}），资质越高修炼越快；寿元不足不扣资源。悟道各阶增伤相加后独立生效，不被境界与功法稀释；修习费用随阶数缓升，单项修满共需 ${Array.from({ length: 20 }, (_, i) => trainingCost(i, save)).reduce((a, b) => a + b, 0)} 灵石；悟道后十阶增伤逐阶提高，满阶按三十个基础阶计算；淬体与身法十一至十五阶为基础的 1.05 倍，十六至二十阶为 1.1 倍。斩妖与升级的修为实时入账，突破立即生效。通关额外修为、灵石和玄铁在历练结束时结算，普通模式失败也有收益；极限战败即此世落幕。</p>${retreatSection(save)}`,
+      )}</div><p class="panel-note">数值按当前搭配对比下一阶的新历练入场效果，本命按一重、未觉醒、非暴击计算；仅比较根基提升，药效仍随修习年岁流逝。</p><p class="panel-note">修习根基每阶消耗 ${trainingYears(save)} 年岁（${spiritRootTitle(save.spiritRoot, save.rootElements)}），资质越高修炼越快；寿元不足不扣资源。悟道各阶增伤相加后独立生效，不被境界与功法稀释；修习费用随阶数缓升，单项修满共需 ${Array.from({ length: 20 }, (_, i) => trainingCost(i, save)).reduce((a, b) => a + b, 0)} 灵石；悟道后十阶增伤逐阶提高，满阶按三十个基础阶计算；淬体与身法十一至十五阶为基础的 1.05 倍，十六至二十阶为 1.1 倍。斩妖与升级的修为实时入账，突破立即生效。通关额外修为、灵石和玄铁在历练结束时结算，普通模式失败也有收益；极限战败即此世落幕。</p>${retreatSection(save)}`,
     wide: true,
   };
 }

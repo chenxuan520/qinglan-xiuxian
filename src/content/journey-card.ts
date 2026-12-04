@@ -9,7 +9,7 @@ import {
   pathInfo,
   REALMS,
   REALM_VERSES,
-  spiritRootInfo,
+  spiritRootTitle,
   STAGES,
   treasure,
   type CultivationPath,
@@ -295,7 +295,6 @@ export function journeyCardData(save: SaveData, ending?: JourneyCardEnding) {
   const realm = realmInfo(save.cultivation, save.completed.includes(FINAL_TRIAL_STAGE));
   const life = lifespanInfo(save);
   const sect = SECTS.find((s) => s.id === save.mortal.member?.id);
-  const root = spiritRootInfo(save.spiritRoot);
   const weapon = treasure(save.starter);
   const state =
     ending ??
@@ -371,7 +370,7 @@ export function journeyCardData(save: SaveData, ending?: JourneyCardEnding) {
       ? `寿限 ${life.limit.toLocaleString('zh-CN', { useGrouping: false })} 年`
       : '寿元无尽',
     root: {
-      name: root.name,
+      name: spiritRootTitle(save.spiritRoot, save.rootElements),
       seal: ROOT_SEALS[save.spiritRoot],
       elements: ELEMENTS.map((element) => ({
         ...element,

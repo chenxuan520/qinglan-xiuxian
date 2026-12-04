@@ -1,4 +1,5 @@
 import { powerAttributes, powerBreakdown, type PowerAttribute } from './power-breakdown.ts';
+import { spiritRootTitle } from './data.ts';
 import type { SaveData } from './progress.ts';
 
 const num = (n: number, digits = 2) =>
@@ -53,5 +54,5 @@ export function powerDetailsContent(save: SaveData) {
         )}<details data-disclosure="power-origin-${row.id}"><summary>数值对照</summary>${row.related ? `<span>${row.related}</span>` : ''}${amplification}${comparison}</details></dd></div>`;
     })
     .join('');
-  return `<details class="power-details disclosure" data-disclosure="power-details"><summary>查看详细属性与增幅来源</summary><p class="panel-note">满血、一级入场估算 · 灵威 ${num(current.score, 0)}。${root.name}基础：气血${root.baseHp}、移速${root.baseSpeed}、暴击${num(root.baseCrit * 100)}%。</p><dl class="power-stat-grid">${values}</dl><p class="panel-note">${current.weapon}一重未觉醒：本命施法间隔约${num(current.weaponCooldown, 3)}秒。单次伤害为非暴击基础值，多弹、穿透、跳伤与敌方减伤另计。施法间隔与承伤比例越低越好；毒伤已计全局减伤。</p><h4>哪些修行正在生效</h4><p class="panel-note">保留其他加成对比，百分比不能直接相加。</p><dl class="power-origin-list">${origins || '<p>当前没有额外入场增幅。</p>'}</dl></details>`;
+  return `<details class="power-details disclosure" data-disclosure="power-details"><summary>查看详细属性与增幅来源</summary><p class="panel-note">满血、一级入场估算 · 灵威 ${num(current.score, 0)}。${spiritRootTitle(save.spiritRoot, save.rootElements)}基础：气血${root.baseHp}、移速${root.baseSpeed}、暴击${num(root.baseCrit * 100)}%。</p><dl class="power-stat-grid">${values}</dl><p class="panel-note">${current.weapon}一重未觉醒：本命施法间隔约${num(current.weaponCooldown, 3)}秒。单次伤害为非暴击基础值，多弹、穿透、跳伤与敌方减伤另计。施法间隔与承伤比例越低越好；毒伤已计全局减伤。</p><h4>哪些修行正在生效</h4><p class="panel-note">保留其他加成对比，百分比不能直接相加。</p><dl class="power-origin-list">${origins || '<p>当前没有额外入场增幅。</p>'}</dl></details>`;
 }
