@@ -84,7 +84,7 @@ function memoryStorage(values = new Map<string, string>()) {
   };
 }
 
-test('未成仙不显示试剑；成仙后三个分页都显示，忙碌与天劫时禁用', () => {
+test('未成仙不显示劫海试剑；成仙后三个分页都显示，忙碌与天劫时禁用', () => {
   const mortal = freshSave();
   const view = {
     panel: 'arsenal' as const,
@@ -93,11 +93,13 @@ test('未成仙不显示试剑；成仙后三个分页都显示，忙碌与天�
     selectedTreasure: mortal.starter,
     bookTab: 'treasures',
   };
-  assert.ok(!catalogPanel(mortal, { ...view, endlessAvailable: 'hidden' }).body.includes('试剑'));
+  assert.ok(
+    !catalogPanel(mortal, { ...view, endlessAvailable: 'hidden' }).body.includes('劫海试剑'),
+  );
   for (const endlessAvailable of ['open', 'busy', 'tribulation'] as const) {
     const body = catalogPanel(mortal, { ...view, endlessAvailable }).body;
     assert.ok(body.includes('data-action="endless"'), endlessAvailable);
-    assert.ok(body.includes('试剑'), endlessAvailable);
+    assert.ok(body.includes('劫海试剑'), endlessAvailable);
   }
   const busy = catalogPanel(mortal, { ...view, endlessAvailable: 'busy' }).body;
   assert.match(busy, /disabled title="尚有历练未了"/);
@@ -105,7 +107,9 @@ test('未成仙不显示试剑；成仙后三个分页都显示，忙碌与天�
   assert.match(tribulation, /disabled title="天劫将至"/);
   for (const bookTab of ['passives', 'curios'] as const) {
     assert.ok(
-      catalogPanel(mortal, { ...view, bookTab, endlessAvailable: 'open' }).body.includes('试剑'),
+      catalogPanel(mortal, { ...view, bookTab, endlessAvailable: 'open' }).body.includes(
+        '劫海试剑',
+      ),
       bookTab,
     );
   }
@@ -237,8 +241,10 @@ test('配装面板在排行榜可用时提供劫海榜入口', () => {
   withStorage(memoryStorage(), () => {
     writeEndlessBest({ round: 3, seconds: 120, bosses: 6, at: 1 });
     const body = endlessLoadoutBody(save, selection, true);
-    assert.match(body, /class="endless-best"/);
-    assert.match(body, /data-action="endless-board"[^>]*>劫海榜</);
+    assert.match(
+      body,
+      /<div class="result-actions"><button class="secondary-button" data-action="endless-board">劫海榜<\/button><button class="primary-button" data-action="endless-start"/,
+    );
     assert.ok(!endlessLoadoutBody(save, selection).includes('劫海榜'));
   });
 });

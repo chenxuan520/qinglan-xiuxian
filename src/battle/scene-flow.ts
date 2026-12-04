@@ -1206,19 +1206,20 @@ export function endlessLoadoutBody(
     : '';
   const bestNote =
     resetConfirm && best
-      ? `<p class="panel-note">重置后本机最佳清空，只能从第 1 轮重新开局；劫海榜上的成绩不受影响。 <button class="text-link" data-action="endless-reset-best-confirm">确认重置</button> <button class="text-link" data-action="endless-reset-best-cancel">取消</button></p>`
+      ? `<p class="panel-note">重置后本机最佳清空，只能从第 1 轮重新开局；劫海榜上的成绩不受影响。 <button class="text-link endless-reset-confirm" data-action="endless-reset-best-confirm">确认重置</button> <button class="text-link" data-action="endless-reset-best-cancel">取消</button></p>`
       : best
-        ? `<p class="panel-note">${bestText} <button class="text-link" data-action="endless-reset-best">重置</button></p>`
+        ? `<p class="panel-note">${bestText} <button class="text-link endless-reset-link" data-action="endless-reset-best">重置</button></p>`
         : '';
-  const bestLine = showBoard
-    ? `<div class="endless-best">${bestNote}<button class="secondary-button endless-board-link" data-action="endless-board">劫海榜</button></div>`
-    : bestNote;
+  const bestLine = bestNote;
   const start = best && best.round >= 2 && selection.start === best.round ? best.round : 1;
   const startChoice =
     best && best.round >= 2
       ? `<h3 class="guide-subheading">起始轮次</h3><div class="choice-row"><button class="secondary-button ${start === 1 ? 'selected' : ''}" data-action="endless-start-round" data-round="1" data-id="1" aria-pressed="${start === 1}">从第 1 轮</button><button class="secondary-button ${start === best.round ? 'selected' : ''}" data-action="endless-start-round" data-round="${best.round}" data-id="${best.round}" aria-pressed="${start === best.round}">从第 ${best.round} 轮</button></div>`
       : '';
-  return `<p class="panel-note">成仙之后的练兵场。自选已得法宝与功法，满级入阵，只与妖王相搏，看能撑到第几轮。不计年岁，不得修为，不改此世分毫。</p><h3 class="guide-subheading">法宝 ${chosenWeapons.length} / 6</h3><div class="collection-grid endless-grid">${weaponCards || '<p class="panel-note">本世尚未收藏可用法宝。</p>'}</div><h3 class="guide-subheading">功法 ${totalPassives} / ${MAX_PASSIVES}</h3><div class="collection-grid endless-grid">${memberCard}${passiveCards}</div>${bestLine}${startChoice}<div class="result-actions"><button class="primary-button" data-action="endless-start" ${chosenWeapons.length ? '' : 'disabled'}>入阵</button></div>`;
+  const boardButton = showBoard
+    ? '<button class="secondary-button" data-action="endless-board">劫海榜</button>'
+    : '';
+  return `<p class="panel-note">成仙之后的练兵场。自选已得法宝与功法，满级入阵，只与妖王相搏，看能撑到第几轮。不计年岁，不得修为，不改此世分毫。</p><h3 class="guide-subheading">法宝 ${chosenWeapons.length} / 6</h3><div class="collection-grid endless-grid">${weaponCards || '<p class="panel-note">本世尚未收藏可用法宝。</p>'}</div><h3 class="guide-subheading">功法 ${totalPassives} / ${MAX_PASSIVES}</h3><div class="collection-grid endless-grid">${memberCard}${passiveCards}</div>${bestLine}${startChoice}<div class="result-actions">${boardButton}<button class="primary-button" data-action="endless-start" ${chosenWeapons.length ? '' : 'disabled'}>入阵</button></div>`;
 }
 
 function renderEndlessLoadout(shell: ActionShell) {

@@ -87,7 +87,7 @@ export function catalogPanel(save: SaveData, view: CatalogView): PanelDefinition
     .join('')}</div><div class="header-right">${currency(save)}</div></div>`;
   const endlessEntry =
     view.endlessAvailable && view.endlessAvailable !== 'hidden'
-      ? `<p class="panel-note endless-entry"><button class="text-link" data-action="endless" ${view.endlessAvailable === 'busy' ? 'disabled title="尚有历练未了"' : view.endlessAvailable === 'tribulation' ? 'disabled title="天劫将至"' : ''}>试剑 ${smallIcon('arrow')}</button></p>`
+      ? `<p class="panel-note endless-entry"><button class="text-link" data-action="endless" ${view.endlessAvailable === 'busy' ? 'disabled title="尚有历练未了"' : view.endlessAvailable === 'tribulation' ? 'disabled title="天劫将至"' : ''}>劫海试剑 ${smallIcon('arrow')}</button></p>`
       : '';
   return {
     title: '万般法宝，皆可入道',
