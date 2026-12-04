@@ -594,6 +594,7 @@ function chooseLighterHit(g, old) {
 
 // Only used on this research branch. The normal balancing protocol still drives the game, including retries.
 function avoidBind(g: Game, old: { x: number; y: number }) {
+  if (g.stage !== 5) return old;
   if (
     g.immobilized > 0 ||
     g.player.invincible > 0 ||
