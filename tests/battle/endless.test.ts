@@ -163,7 +163,7 @@ test('从最佳轮次开局：轮次、背景、数值与下一轮衔接', () =>
   advance(g, 1.1);
   const base = enemyCombatStats(6, 0, g.time, 10, false, true, ENDLESS.kingStatStage, 0);
   const king = kings(g)[0];
-  assert.ok(Math.abs(king.maxHp - base.hp * ENDLESS.hpGrowth ** 4) < 1e-6);
+  assert.ok(Math.abs(king.maxHp - base.hp * ENDLESS.kingHpScale * ENDLESS.hpGrowth ** 4) < 1e-6);
   assert.ok(Math.abs(king.damage - base.damage * ENDLESS.damageGrowth ** 4) < 1e-6);
   king.pursuitCooldown = 999;
   king.charge = 0;
@@ -355,7 +355,7 @@ test('六王齐至与仙尊节奏、数值拉平、逐轮加强', () => {
   );
   const base = enemyCombatStats(6, 0, g.time, 10, false, true, ENDLESS.kingStatStage, 0);
   for (const e of first) {
-    assert.equal(e.maxHp, base.hp);
+    assert.equal(e.maxHp, base.hp * ENDLESS.kingHpScale);
     assert.equal(e.damage, base.damage);
   }
   const firstHp = first[0].maxHp;
@@ -368,6 +368,18 @@ test('六王齐至与仙尊节奏、数值拉平、逐轮加强', () => {
   assert.ok(boss);
   assert.equal(g.endlessPhase, 'sovereign');
   assert.equal(g.sceneStage, 0);
+  const sovereignBase = enemyCombatStats(
+    FINAL_TRIAL_STAGE,
+    0,
+    g.time,
+    10,
+    false,
+    true,
+    FINAL_TRIAL_STAGE,
+    0,
+  );
+  assert.ok(Math.abs(boss!.maxHp - sovereignBase.hp * ENDLESS.sovereignHpScale) < 1e-6);
+  assert.ok(Math.abs(boss!.damage - sovereignBase.damage) < 1e-9);
   g.player.hp = g.player.maxHp * 0.5;
   g.hitEnemy(boss!, boss!.maxHp * 2, false, 'sword');
   advance(g, 0.05);
@@ -381,6 +393,25 @@ test('六王齐至与仙尊节奏、数值拉平、逐轮加强', () => {
     assert.ok(Math.abs(e.maxHp - firstHp * ENDLESS.hpGrowth) < 1e-6);
     assert.ok(Math.abs(e.damage - base.damage * ENDLESS.damageGrowth) < 1e-6);
   }
+});
+
+test('非劫海终关仙尊气血不受劫海倍率影响', () => {
+  const save = immortalSave();
+  const g = new Game(save, FINAL_TRIAL_STAGE, 0, () => 0.5);
+  g.time = 30;
+  const boss = g.spawnEnemy(10, false, true, undefined, FINAL_TRIAL_STAGE);
+  const base = enemyCombatStats(
+    FINAL_TRIAL_STAGE,
+    0,
+    g.time,
+    10,
+    false,
+    true,
+    FINAL_TRIAL_STAGE,
+    0,
+  );
+  assert.equal(boss.maxHp, base.hp);
+  assert.equal(boss.damage, base.damage);
 });
 
 test('无尽模式妖王死亡会清掉其召唤物，避免跨轮残留', () => {

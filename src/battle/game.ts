@@ -1379,7 +1379,7 @@ export class Game {
         },
         bossStage,
       );
-      enemy.hp = enemy.maxHp = base.hp * hpFactor;
+      enemy.hp = enemy.maxHp = base.hp * ENDLESS.kingHpScale * hpFactor;
       enemy.damage = base.damage * damageFactor;
       this.bossArrival(enemy);
     });
@@ -1391,7 +1391,8 @@ export class Game {
   private spawnEndlessSovereign() {
     const round = this.endlessRound;
     const enemy = this.spawnEnemy(10, false, true, undefined, FINAL_TRIAL_STAGE);
-    enemy.hp = enemy.maxHp = enemy.maxHp * ENDLESS.hpGrowth ** (round - 1);
+    enemy.hp = enemy.maxHp =
+      enemy.maxHp * ENDLESS.sovereignHpScale * ENDLESS.hpGrowth ** (round - 1);
     enemy.damage *= ENDLESS.damageGrowth ** (round - 1);
     this.bossArrival(enemy);
     this.endlessPhase = 'sovereign';

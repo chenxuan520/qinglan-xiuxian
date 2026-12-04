@@ -3,10 +3,12 @@ import type { SaveData } from '../core/progress.ts';
 
 export const ENDLESS = {
   hpGrowth: 1.5,
-  kingStatStage: 5, // 六王气血与伤害统一取太虚劫灵的终关数值
+  kingStatStage: 5, // 六王伤害与气血基数取太虚劫灵的终关数值（气血再乘 kingHpScale）
   damageGrowth: 1.15,
   cooldownGrowth: 0.95, // 每轮妖王常规出招间隔乘数
   cooldownFloor: 0.5, // 出招间隔倍率下限
+  kingHpScale: 0.5, // 六王气血在劫灵终关气血基础上再乘（开胃菜）
+  sovereignHpScale: 1.5, // 仙尊气血在终关气血基础上再乘（主菜）
   roundDelay: 3, // 六王全灭→仙尊、仙尊→下一轮的间隔（秒）
   sceneShift: 1.5, // 轮间休息最后几秒展开新境（须 ≤ roundDelay）
   storageKey: 'qinglan-endless-best',
