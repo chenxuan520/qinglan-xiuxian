@@ -9,6 +9,7 @@ import {
   TAU,
 } from '../core/data.ts';
 import type { Choice, Game, Point } from './game.ts';
+import { forgeDamageBonus } from '../core/progress.ts';
 import {
   hazardDistance,
   regionalExposure,
@@ -76,6 +77,12 @@ export function awakenOutlook(g: Game, weaponId: string): 'sure' | 'open' | 'dea
   }
   return 'dead';
 }
+/** 按炼器独立伤害乘区换算选牌加分（0 阶为 0，10 阶上限 12 分，不挤占觉醒配方与保命）。 */
+function forgeWeaponBonus(g: Game, weaponId: string): number {
+  const level = g.save.forge?.[weaponId] || 0;
+  if (level <= 0) return 0;
+  return Math.min(12, Math.round(forgeDamageBonus(level) * 8));
+}
 export function choiceScore(c: Choice, g: Game) {
   if (c.type === 'evolve') return 100;
   if (c.type === 'heal') {
@@ -93,24 +100,29 @@ export function choiceScore(c: Choice, g: Game) {
     // 只扣「本局觉醒不了」的法宝；给「已能觉醒」加分会让 AI 过早铺开新法宝、
     // 拖慢主力升重，840 条门禁双灵根实测由 39.2% 降到 29.2%，故不加分。
     const awakenBonus = outlook === 'dead' ? (c.level === 1 ? -8 : -6) : 0;
+    const fillNew =
+      c.level === 1 &&
+      g.weapons.length < MAX_WEAPONS &&
+      g.weapons.every((w) => w.level === MAX_WEAPON_LEVEL);
+    const forgeLevel = g.save.forge?.[c.id] || 0;
+    // 补位新法宝已有 +64 的高层优先级；叠加炼器分会让非目标高阶法宝越过
+    // custom/native 指定路线，因此补位时不加炼器分。
+    const forgeBonus =
+      fillNew || (outlook === 'dead' && c.level === 1 && forgeLevel < 6)
+        ? 0
+        : forgeWeaponBonus(g, c.id);
     return (
       (favored.includes(c.id) ? 15 : 10) +
       (c.level > 1 ? 8 : 2) +
       c.level +
-      (c.level === 1 &&
-      g.weapons.length < MAX_WEAPONS &&
-      g.weapons.every((w) => w.level === MAX_WEAPON_LEVEL)
-        ? 64
-        : 0) +
-      awakenBonus
+      (fillNew ? 64 : 0) +
+      awakenBonus +
+      forgeBonus
     );
   }
   // 已持法宝优先从领悟起补满一套配方，不等待法宝六重。
-  if (
-    c.level >= 1 &&
-    c.level <= MAX_PASSIVE_LEVEL &&
-    (g.passives[c.id] || 0) === c.level - 1 &&
-    g.weapons.some((w) => {
+  if (c.level >= 1 && c.level <= MAX_PASSIVE_LEVEL && (g.passives[c.id] || 0) === c.level - 1) {
+    const matchingWeapons = g.weapons.filter((w) => {
       const required = g.evolutionRequirements(w.id);
       return (
         !w.evolved &&
@@ -120,14 +132,17 @@ export function choiceScore(c: Choice, g: Game) {
           (id) => id !== c.id && (g.passives[id] || 0) >= Math.max(1, g.passives[c.id] || 0),
         )
       );
-    })
-  ) {
-    let s = 50 + c.level * 5;
-    if (c.level === 1) {
-      const k = passiveCoverage(g, c.id);
-      s += (freePassiveSlots(g) === 1 ? 10 : 3) * Math.max(0, k - 1);
+    });
+    if (matchingWeapons.length) {
+      let s = 50 + c.level * 5;
+      if (c.level === 1) {
+        const k = passiveCoverage(g, c.id);
+        s += (freePassiveSlots(g) === 1 ? 10 : 3) * Math.max(0, k - 1);
+      }
+      const bestForge = Math.max(0, ...matchingWeapons.map((w) => g.save.forge?.[w.id] || 0));
+      if (bestForge > 0) s += Math.min(4, Math.round(forgeDamageBonus(bestForge) * 2));
+      return s;
     }
-    return s;
   }
   const needed = g.weapons.some((w) => g.evolutionRequirements(w.id).includes(c.id) && !w.evolved);
   const score =
