@@ -134,3 +134,10 @@ export function writeEndlessLoadout(loadout: EndlessLoadout): void {
     // 记不住配装不影响本局。
   }
 }
+
+/** 轮回后本世最佳重新累计：清空最佳并把记住的起始轮次收回第 1 轮；配装法宝与功法保留。 */
+export function resetEndlessForNewLife(): void {
+  clearEndlessBest();
+  const stored = readEndlessLoadout();
+  if (stored) writeEndlessLoadout({ ...stored, start: 1 });
+}

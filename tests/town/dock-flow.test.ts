@@ -395,6 +395,7 @@ test('执行真实轮回/承缘开新世入口时累计折寿归零且旧夜船�
       clearInterval: noop,
       window: { clearTimeout: noop },
       clearInput: noop,
+      resetEndlessForNewLife: noop,
       ambushScene: null,
       gameAudio: { sync: noop },
       minimumDifficulty: () => 0,

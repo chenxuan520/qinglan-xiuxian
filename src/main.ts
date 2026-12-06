@@ -148,7 +148,12 @@ import {
   type BirthInheritance,
 } from './core/progress.ts';
 import { Game } from './battle/game.ts';
-import { betterEndless, readEndlessBest, writeEndlessBest } from './battle/endless.ts';
+import {
+  betterEndless,
+  readEndlessBest,
+  resetEndlessForNewLife,
+  writeEndlessBest,
+} from './battle/endless.ts';
 import {
   exportSave,
   importSave,
@@ -1890,6 +1895,7 @@ function resetLifetime(
     if (!saveLock) toast('轮回尚未保存，旧世进度保留，请重试');
     return false;
   }
+  resetEndlessForNewLife();
   if (rerolling) retargetPendingFirstTour(save.medicine.recipeSeed, next.medicine.recipeSeed);
   Object.assign(save, next);
   shownHumanLetters.clear();

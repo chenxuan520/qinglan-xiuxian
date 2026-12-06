@@ -323,6 +323,7 @@ test('实际轮回重置不带旧赠物时清零承缘估值、道心扣减和�
       clearInterval: noop,
       window: { clearTimeout: noop },
       clearInput: noop,
+      resetEndlessForNewLife: noop,
       ambushScene: null,
       gameAudio: { sync: noop },
       minimumDifficulty: () => 0,

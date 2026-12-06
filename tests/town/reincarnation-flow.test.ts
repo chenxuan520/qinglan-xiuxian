@@ -111,6 +111,7 @@ function harness(save: SaveData) {
   const context = createContext({
     ...notificationLeaves(),
     battleHud: { reset: noop },
+    resetEndlessForNewLife: noop,
     // 成就队列另有真实回归，此处隔离界面通知，不跳过实际存档写入。
     chronicleSource: { observe() {} },
     hideAchievementNotice() {},

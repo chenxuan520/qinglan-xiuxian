@@ -10,6 +10,7 @@ import {
   endlessWeaponPool,
   readEndlessBest,
   readEndlessLoadout,
+  resetEndlessForNewLife,
   writeEndlessBest,
   writeEndlessLoadout,
   type EndlessLoadout,
@@ -329,6 +330,23 @@ test('重置后重新打出最佳，起始轮次再次出现', () => {
     const body = endlessLoadoutBody(save, { ...selection, start: 3 });
     assert.ok(body.includes('起始轮次'));
     assert.ok(body.includes('从第 3 轮'));
+  });
+});
+
+test('轮回后本机最佳清空、起始轮次回到第 1 轮，配装法宝功法保留', () => {
+  const save = immortalSave();
+  const selection = { weapons: [save.starter], passives: [] };
+  withStorage(memoryStorage(), () => {
+    writeEndlessBest({ round: 6, seconds: 300, bosses: 12, at: 1, start: 4 });
+    writeEndlessLoadout({ weapons: [save.starter], passives: [], start: 6 });
+    resetEndlessForNewLife();
+    assert.equal(readEndlessBest(), null);
+    assert.deepEqual(readEndlessLoadout(), {
+      weapons: [save.starter],
+      passives: [],
+      start: 1,
+    });
+    assert.ok(!endlessLoadoutBody(save, selection).includes('起始轮次'));
   });
 });
 
