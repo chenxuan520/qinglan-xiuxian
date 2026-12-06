@@ -202,6 +202,22 @@ function sweepTarget(g: Game) {
   if (sweepFollowing.has(first)) target = point(back.spinAngle! - dir * offset);
   return target;
 }
+/** 高危机制（归墟引力、诛仙一剑、冲锋预警）下提高决策频率至 60ms，其余保持 120ms。 */
+export function autoplayMoveInterval(g: Game): number {
+  if (g.gravityBoss) return 60;
+  if (g.shots.some((b) => b.kind === 'hostile' && b.bossMotion?.kind === 'sword' && b.life > 0))
+    return 60;
+  if (
+    g.enemies.some(
+      (e) =>
+        (e.boss || e.bossSummon?.kind === 'wolf' || g.usesRegionalSkill(e)) &&
+        !e.dead &&
+        e.charge > 0,
+    )
+  )
+    return 60;
+  return 120;
+}
 export function autoplayInput(g: Game) {
   const direction = autoplayDirection(g);
   if (g.immobilized > 0) return direction;
@@ -358,8 +374,7 @@ function autoplayDirection(g: Game) {
     dy = Math.sin(g.time * 0.3);
   }
   for (const e of g.enemies) {
-    if (e.bossSummon?.kind === 'heart' || e.illusionOf !== undefined || (g.stage < 6 && e.dead))
-      continue;
+    if (e.bossSummon?.kind === 'heart' || e.illusionOf !== undefined || e.dead) continue;
     const d = Math.hypot(e.x - p.x, e.y - p.y) || 1;
     const radius = e.radius + (e.boss ? 135 : 100);
     if (d < radius) {
@@ -482,6 +497,14 @@ function autoplayDirection(g: Game) {
     }
     shotSamples.set(b, { weight: b.bossMotion ? 2 : 4, points });
   }
+  const nearbyEnemies: { e: Game['enemies'][number]; distance: number }[] = [];
+  for (const e of g.enemies) {
+    if (e.dead || e.illusionOf !== undefined) continue;
+    const distance = Math.hypot(e.x - p.x, e.y - p.y) || 1;
+    if (distance <= e.radius + 13 + (speed + e.speed) * 0.36) {
+      nearbyEnemies.push({ e, distance });
+    }
+  }
   // 保留精确目标方向，避免安全的拾取路线被量化到16个方向；地面危险附近也比较等待。
   for (let i = 0; i < (zones.length ? 18 : 17); i++) {
     const x = i === 17 ? 0 : i === 16 ? preferred.x : Math.cos((i * Math.PI) / 8),
@@ -541,10 +564,7 @@ function autoplayDirection(g: Game) {
           ((z.damage / Math.max(1, p.hp)) * 4 + (entanglingHazard(z) ? 0.12 : 0));
       }
     }
-    for (const e of g.enemies) {
-      if (e.dead || e.illusionOf !== undefined) continue;
-      const distance = Math.hypot(e.x - p.x, e.y - p.y) || 1;
-      if (distance > e.radius + 13 + (speed + e.speed) * 0.36) continue;
+    for (const { e, distance } of nearbyEnemies) {
       for (const seconds of [0.12, 0.24, 0.36]) {
         const approach = Math.min(distance, e.speed * seconds) / distance;
         const separation = Math.hypot(

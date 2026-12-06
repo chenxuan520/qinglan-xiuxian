@@ -157,7 +157,7 @@ import {
   backupUnreadableSave,
   MAX_SAVE_FILE_BYTES,
 } from './core/save-transfer.ts';
-import { autoplayChoice, autoplayInput } from './battle/autoplay.ts';
+import { autoplayChoice, autoplayInput, autoplayMoveInterval } from './battle/autoplay.ts';
 import { Renderer } from './battle/render.ts';
 import { GuideSource } from './guide/guide-source.ts';
 import { GAME_SITE_URL, SUPPORT_CODE_IMAGE, TELEMETRY_SETTINGS } from './core/setting.ts';
@@ -2834,7 +2834,7 @@ function simulate(dt: number, now: number) {
     if (save.autoplay) {
       if (game.state === 'playing' && now >= nextAiMove) {
         game.input = autoplayInput(game);
-        nextAiMove = now + 120;
+        nextAiMove = now + autoplayMoveInterval(game);
       }
       if (game.state === 'upgrade') {
         aiChoiceTime += dt;

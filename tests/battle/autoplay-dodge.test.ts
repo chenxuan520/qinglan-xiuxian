@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { autoplayInput } from '../../src/battle/autoplay.ts';
+import { autoplayInput, autoplayMoveInterval } from '../../src/battle/autoplay.ts';
 import { Game } from '../../src/battle/game.ts';
 import { freshSave } from '../../src/core/progress.ts';
 
@@ -117,4 +117,63 @@ test('冲刺已经启动时开启AI仍会侧移，剩余冲程按实时位置计
   boss.charge = 0.6;
   boss.x = -450;
   assert.equal(dodge(g), 0);
+});
+
+function finalTrialArena() {
+  const save = freshSave('heaven', ['metal'], 'dual', () => 0.5);
+  Object.assign(save, { unlocked: 6, completed: [0, 1, 2, 3, 4, 5], cultivation: 119940 });
+  const g = new Game(save, 6, 0, () => 0.5);
+  g.weapons[0].timer = 999;
+  g.enemies = [];
+  g.shots = [];
+  g.zones = [];
+  g.pickups = [{ x: 320, y: 0, kind: 'xp', value: 1, pull: false }];
+  return g;
+}
+
+test('终关已死敌人不再对自动走位施加斥力', () => {
+  const g = finalTrialArena();
+  const dead = g.spawnEnemy(10, false, false, { x: 60, y: 0 }, 6);
+  dead.dead = true;
+  dead.hp = 0;
+  dead.radius = 60;
+  const input = autoplayInput(g);
+  assert.ok(input.x > 0.9, `应继续朝经验前进，实际 x=${input.x}`);
+});
+
+test('自动走位间隔在常规下为 120ms，高危机制下为 60ms', () => {
+  const g = finalTrialArena();
+  assert.equal(autoplayMoveInterval(g), 120);
+
+  const boss = g.spawnEnemy(10, false, true, { x: 200, y: 0 }, 6);
+  boss.charge = 0.8;
+  assert.equal(autoplayMoveInterval(g), 60, '冲锋预警');
+  boss.charge = 0;
+  assert.equal(autoplayMoveInterval(g), 120);
+
+  boss.gravityUntil = g.time + 1;
+  assert.equal(autoplayMoveInterval(g), 60, '归墟引力');
+
+  g.enemies = [];
+  g.shots.push({
+    x: 100,
+    y: 0,
+    vx: 0,
+    vy: 0,
+    life: 1,
+    radius: 10,
+    damage: 1,
+    color: '#fff',
+    kind: 'hostile',
+    pierce: 0,
+    hit: new Set(),
+    origin: { x: 100, y: 0 },
+    age: 0,
+    bounce: 0,
+    crit: false,
+    bossMotion: { kind: 'sword', direction: { x: 1, y: 0 }, launchAt: 0 },
+  });
+  assert.equal(autoplayMoveInterval(g), 60, '诛仙一剑');
+  g.shots[0].life = 0;
+  assert.equal(autoplayMoveInterval(g), 120);
 });

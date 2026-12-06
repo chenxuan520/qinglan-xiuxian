@@ -98,7 +98,8 @@ export function buildChoiceScore(c: Choice, g: Game, original: number) {
   if (c.type === 'heal') {
     if (hp < 0.3) return 120;
     if (build.mode === 'offense') return -10;
-    if (hp < (build.mode === 'survival' ? 0.65 : 0.5)) return 95;
+    if (build.mode === 'survival') return hp < 0.48 ? 95 : hp < 0.65 ? 30 : original;
+    if (hp < 0.5) return 95;
     return original;
   }
   const protective = ['guard', 'bone', 'duration', 'devour'];
@@ -121,12 +122,12 @@ export function buildChoiceScore(c: Choice, g: Game, original: number) {
         const protectedAlready = (g.passives.guard || 0) + (g.passives.bone || 0) > 0;
         return Math.max(
           original,
-          (established || !protectedAlready ? 32 : 18) + (hp < 0.6 ? 10 : 0),
+          (!protectedAlready ? 32 : established ? 24 : 18) + (hp < 0.5 ? 8 : 0),
         );
       }
       if (c.id === 'duration' || c.id === 'devour')
-        return Math.max(original, (established ? 25 : 18) + (hp < 0.6 ? 10 : 0));
-      if (['blood', 'frenzy', 'curse', 'forbidden'].includes(c.id)) return original - 6;
+        return Math.max(original, (established ? 22 : 16) + (hp < 0.5 ? 8 : 0));
+      if (['blood', 'frenzy', 'curse', 'forbidden'].includes(c.id)) return original - 4;
     }
     return original;
   }

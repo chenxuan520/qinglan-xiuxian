@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   AUTOPLAY_BUILDS,
+  buildChoiceScore,
   changeAutoplayBuild,
   defaultAutoplayBuild,
   validAutoplayBuild,
@@ -182,6 +183,27 @@ test('保命稳进确实优先护体，目标培养遇危急时优先实际恢�
     g.player.hp = g.player.maxHp;
     assert.equal(autoplayChoice(g)!.index, 0);
   }
+});
+test('保命稳进轻伤时先补功法，半血以下才优先回血', () => {
+  const g = game('survival');
+  const heal = { type: 'heal', id: 'heal', level: 1 } as const;
+  const guard = { type: 'passive', id: 'guard', level: 1 } as const;
+  const weapon = { type: 'weapon', id: 'sword', level: 2 } as const;
+  const original = 20;
+  g.player.hp = g.player.maxHp * 0.55;
+  assert.ok(
+    buildChoiceScore(guard, g, original) > buildChoiceScore(heal, g, original),
+    '轻伤时护体功法应优先于回血',
+  );
+  g.player.hp = g.player.maxHp * 0.45;
+  assert.ok(
+    buildChoiceScore(heal, g, original) > buildChoiceScore(weapon, g, original),
+    '半血以下回血应优先于普通升级',
+  );
+  assert.ok(
+    buildChoiceScore(heal, g, original) > buildChoiceScore(guard, g, original),
+    '半血以下回血应优先于功法',
+  );
 });
 test('极致进攻优先输出与攻速，普通残血保持进攻，危急时仍能自救', () => {
   const g = game('offense');
