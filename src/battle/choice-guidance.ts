@@ -1,9 +1,23 @@
-import { MAX_PASSIVES, MAX_PASSIVE_LEVEL, MAX_WEAPON_LEVEL, treasure } from '../core/data.ts';
+import {
+  MAX_PASSIVES,
+  MAX_PASSIVE_LEVEL,
+  MAX_WEAPON_LEVEL,
+  treasure,
+  weaponRootBonus,
+} from '../core/data.ts';
+import { forgeDamageBonus } from '../core/progress.ts';
 import type { Choice, Game, Weapon } from './game.ts';
 import { treasureDisplayName } from '../items/curio-combos.ts';
 
 type ChoiceContext = Pick<Game, 'weapons' | 'passives' | 'evolutionRequirements'> &
-  Partial<Pick<Game, 'save'>>;
+  Partial<Pick<Game, 'save' | 'spiritRoot' | 'rootElements'>>;
+
+export interface ChoiceGuidance {
+  text: string;
+  compact: string;
+  blocksEvolution: boolean;
+  weaponTags?: string[];
+}
 
 function names(weapons: Weapon[], compact: boolean, game: ChoiceContext) {
   const name = (weapon: Weapon) =>
@@ -14,8 +28,31 @@ function names(weapons: Weapon[], compact: boolean, game: ChoiceContext) {
     : weapons.map(name).join('、');
 }
 
+function weaponTags(game: ChoiceContext, choice: Choice): string[] {
+  const tags: string[] = [];
+  const forge = game.save?.forge?.[choice.id] || 0;
+  if (forge > 0) tags.push(`炼器 ${forge} 阶 · +${Math.round(forgeDamageBonus(forge) * 100)}%`);
+  if (
+    game.spiritRoot &&
+    game.rootElements &&
+    weaponRootBonus(game.spiritRoot, game.rootElements, treasure(choice.id)) > 0
+  )
+    tags.push('契合本世灵根');
+  const owned = game.weapons.find((w) => w.id === choice.id);
+  if (owned?.evolved) return tags;
+  const requirements = game.evolutionRequirements(choice.id);
+  if (!requirements.length) return tags;
+  if (requirements.some((id) => (game.passives[id] || 0) > 0)) tags.push('已备配套功法');
+  else if (Object.keys(game.passives).length >= MAX_PASSIVES) tags.push('功法位已满无法觉醒');
+  return tags;
+}
+
 // 只说明本次选择对现有配方的影响，不改变选项、概率或自动选技。
-export function choiceGuidance(game: ChoiceContext, choice: Choice) {
+export function choiceGuidance(game: ChoiceContext, choice: Choice): ChoiceGuidance | null {
+  if (choice.type === 'weapon') {
+    const tags = weaponTags(game, choice);
+    return tags.length ? { text: '', compact: '', blocksEvolution: false, weaponTags: tags } : null;
+  }
   if (choice.type !== 'passive') return null;
   const pending = game.weapons.filter((weapon) => !weapon.evolved);
   const paired = pending.filter((weapon) => {

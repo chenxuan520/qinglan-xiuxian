@@ -111,12 +111,50 @@ test('无关功法、已觉醒与其他类型保留原有说明，提示计算�
   for (const choice of [
     { type: 'passive', id: 'power', level: 1 },
     { type: 'passive', id: 'spirit', level: 1 },
-    { type: 'weapon', id: 'ice', level: 1 },
     { type: 'evolve', id: 'sword', level: 7 },
     { type: 'heal', id: 'heal', level: 1 },
   ] as const)
     assert.equal(choiceGuidance(game, choice), null);
   assert.deepEqual(game.snapshot(), before);
+});
+
+test('法宝卡提示炼器、灵根契合与觉醒准备', () => {
+  const game = fixture();
+  game.weapons = [weapon('sword')];
+  game.save.forge.sword = 8;
+  const partner = game.evolutionRequirements('sword')[0];
+  game.passives = { [partner]: 1 };
+  const hint = choiceGuidance(game, { type: 'weapon', id: 'sword', level: 1 })!;
+  assert.deepEqual(hint.weaponTags, ['炼器 8 阶 · +88%', '契合本世灵根', '已备配套功法']);
+  const card = choiceCard(game, game.save, { type: 'weapon', id: 'sword', level: 1 }, 1);
+  assert.match(card, /choice-weapon-tags/);
+  assert.match(card, /choice-weapon-tag">炼器 8 阶 · \+88%/);
+  assert.match(card, /choice-weapon-tag">契合本世灵根/);
+  assert.match(card, /choice-weapon-tag">已备配套功法/);
+  assert.match(card, /choice-benefit choice-benefit-hint/);
+  assert.match(card, /<\/div><div class="choice-weapon-tags">/);
+
+  const blockers = [
+    'haste',
+    'guard',
+    'duration',
+    'area',
+    'blood',
+    'abyss',
+    'crit',
+    'frenzy',
+    'curse',
+  ]
+    .filter((id) => !game.evolutionRequirements('sword').includes(id))
+    .slice(0, 4);
+  game.save.forge.sword = 0;
+  game.passives = Object.fromEntries(blockers.map((id) => [id, 1]));
+  const blocked = choiceGuidance(game, { type: 'weapon', id: 'sword', level: 1 })!;
+  assert.ok(blocked.weaponTags!.includes('功法位已满无法觉醒'));
+  assert.ok(!blocked.weaponTags!.includes('已备配套功法'));
+
+  game.passives = {};
+  assert.equal(choiceGuidance(game, { type: 'weapon', id: 'ice', level: 1 }), null);
 });
 
 test('卡片在原收益位置展示动态提示，保留功法效果与宗门精研，不增加操作', () => {

@@ -919,7 +919,7 @@
     font-size: 12px;
     line-height: 1.45;
     min-height: 0;
-    margin-top: 5px;
+    margin-top: 3px;
   }
   .choice-meta {
     grid-column: 1/-1;
@@ -927,7 +927,7 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 3px 8px;
-    margin-top: 4px;
+    margin-top: 2px;
   }
   .choice-meta:empty {
     display: none;
@@ -944,6 +944,10 @@
     font-size: 11px;
     line-height: 1.45;
     min-height: 0;
+  }
+  .choice-card .choice-weapon-tags {
+    flex-basis: 100%;
+    line-height: 1.4;
   }
   .choice-select,
   .choice-benefit-hint,
