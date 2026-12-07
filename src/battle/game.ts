@@ -2,7 +2,6 @@ import {
   BOSS_MECHANICS,
   SOVEREIGN_GOLD,
   bossGuardedByHearts,
-  bossReturnOut,
   bossShotPose,
   cloneBossMotion,
   segmentDistance,
@@ -43,6 +42,18 @@ export type {
   GameState,
 } from './game-types.ts';
 import { validateRunSnapshot } from './game-validation.ts';
+import {
+  anchorHearts as runAnchorHearts,
+  castBossMechanic as runCastBossMechanic,
+  castBossPursuit as runCastBossPursuit,
+  castBossSkill as runCastBossSkill,
+  clearSovereignSkills as runClearSovereignSkills,
+  shuffleBossSkills as runShuffleBossSkills,
+  startBossCharge as runStartBossCharge,
+  updateBossSummon as runUpdateBossSummon,
+  updateSovereignSkills as runUpdateSovereignSkills,
+  type BossCombatOps,
+} from './boss-combat.ts';
 import { castWeapon as runCastWeapon, type WeaponCastOps } from './weapon-cast.ts';
 import {
   initEndlessState,
@@ -78,12 +89,7 @@ import {
   type FatalHit,
 } from './damage-source.ts';
 import { BOSS_FOLLOWUP } from './boss-followup.ts';
-import {
-  bossPursuitCooldown,
-  bossPursuitSkill,
-  bossSkillCooldown,
-  bossSkills,
-} from './boss-skills.ts';
+import { bossPursuitCooldown, bossPursuitSkill, bossSkills } from './boss-skills.ts';
 import {
   regionalEnemyFields,
   regionalEnemyTactics,
@@ -329,6 +335,15 @@ export class Game {
       this.zone(x, y, radius, life, damage, color, kind, delay, hostile),
     beam: (from, to, width, damage, color, source, pull, attack) =>
       this.beam(from, to, width, damage, color, source, pull, attack),
+  };
+  #bossCombatOps: BossCombatOps = {
+    effect: (x, y, life, radius, color, kind, text, x2, y2) =>
+      this.#effect(x, y, life, radius, color, kind, text, x2, y2),
+    zone: (x, y, radius, life, damage, color, kind, delay, hostile) =>
+      this.zone(x, y, radius, life, damage, color, kind, delay, hostile),
+    hostileShot: (from, nx, ny, speed, damage) => this.hostileShot(from, nx, ny, speed, damage),
+    bossChargeWarning: (enemy) => this.bossChargeWarning(enemy),
+    castBossMechanic: (enemy, nx, ny) => this.castBossMechanic(enemy, nx, ny),
   };
   private nextEnemySlowAt = 0;
   private nextEnemyBindAt = 0;
@@ -1881,396 +1896,13 @@ export class Game {
     }
   }
   private startBossCharge(e: Enemy, nx: number, ny: number, warning = 0.85) {
-    e.charge = warning * 0.5 + 0.7;
-    e.dx = nx;
-    e.dy = ny;
-    e.pursuitCooldown = bossPursuitCooldown(e.hp < e.maxHp / 2);
-    e.cooldown = Math.max(e.cooldown, e.charge + 0.5);
-    this.bossChargeWarning(e);
+    runStartBossCharge(this.#bossCombatOps, e, nx, ny, warning);
   }
   private shuffleBossSkills(stage: number, previous?: number) {
-    const order = bossSkills(stage, this.isFinalTrial).map((_, skill) => skill);
-    for (let i = order.length - 1; i > 0; i--) {
-      const j = Math.floor(this.random() * (i + 1));
-      [order[i], order[j]] = [order[j], order[i]];
-    }
-    // 每轮覆盖全部招式，轮次交界也不连续重复同一招。
-    if (order[0] === previous) {
-      const j = 1 + Math.floor(this.random() * (order.length - 1));
-      [order[0], order[j]] = [order[j], order[0]];
-    }
-    return order;
+    return runShuffleBossSkills(this, stage, previous);
   }
   private castBossSkill(e: Enemy, nx: number, ny: number) {
-    const stage = e.bossStage ?? this.stage;
-    const enraged = e.hp < e.maxHp / 2;
-    const followup = e.gravityFollowup === true;
-    let phase = -1;
-    if (followup) {
-      delete e.gravityFollowup;
-    } else {
-      const selected = e.skillStep ?? 0;
-      phase = stage === FINAL_TRIAL_STAGE && selected === 8 && !enraged ? 6 : selected;
-      // 旧妖王保留已排定的下一招，再将本轮其余招式打乱。
-      const remaining =
-        e.bossSkillQueue ?? this.shuffleBossSkills(stage).filter((skill) => skill !== selected);
-      const [next, ...queue] = remaining.length
-        ? remaining
-        : this.shuffleBossSkills(stage, selected);
-      e.skillStep = next;
-      e.bossSkillQueue = queue;
-    }
-    e.cooldown =
-      bossSkillCooldown(stage, this.isFinalTrial, enraged) *
-      (this.isFinalTrial || this.tribulation
-        ? 1
-        : DIFFICULTIES[this.difficulty].bossCooldown[stage]);
-    if (this.endless)
-      e.cooldown *= Math.max(
-        ENDLESS.cooldownFloor,
-        ENDLESS.cooldownGrowth ** (this.endlessRound - 1),
-      );
-    const p = { x: this.player.x, y: this.player.y };
-    const angle = Math.atan2(ny, nx);
-    const shotSpeed = this.tribulation
-      ? 1
-      : this.isFinalTrial
-        ? stage === FINAL_TRIAL_STAGE
-          ? BOSS_MECHANICS.sovereignShotSpeed
-          : 1
-        : DIFFICULTIES[this.difficulty].bossShotSpeed[stage];
-    const fan = (count: number, spread: number, speed: number, center = angle) => {
-      const shots: Shot[] = [];
-      for (let i = 0; i < count; i++) {
-        const a = center + (i / Math.max(1, count - 1) - 0.5) * spread;
-        shots.push(
-          this.hostileShot(e, Math.cos(a), Math.sin(a), speed * shotSpeed, e.damage * 0.75),
-        );
-      }
-      return shots;
-    };
-    const ring = (count: number, speed: number) =>
-      fan(count, (TAU * (count - 1)) / count, speed, this.time * 0.25);
-    const swordTide = (enragedCast = enraged) => fan(enragedCast ? 15 : 11, Math.PI * 1.2, 230);
-    const kinds = ['roots', 'flame', 'frost', 'miasma', 'soul', 'rift', 'thunder'];
-    const blast = (x: number, y: number, radius: number, life = 0.5, delay = 1.0) =>
-      this.zone(
-        x,
-        y,
-        radius,
-        life,
-        e.damage,
-        STAGES[stage].color,
-        `boss-${kinds[stage]}`,
-        delay,
-        true,
-      );
-    const ringZones = (count: number, radius: number, size: number, life = 0.5, stagger = 0) => {
-      for (let i = 0; i < count; i++) {
-        const a = (i / count) * TAU;
-        blast(
-          p.x + Math.cos(a) * radius,
-          p.y + Math.sin(a) * radius,
-          size,
-          life,
-          1.0 + (i % 2) * stagger,
-        );
-      }
-    };
-    const summons = (count: number) => {
-      const pool =
-        stage === FINAL_TRIAL_STAGE ? [24, 25] : enemyRoster(stage, STAGES[stage].minutes * 60);
-      const spawned: Enemy[] = [];
-      for (let i = 0; i < count && this.enemies.length < (this.isFinalTrial ? 210 : 240); i++) {
-        const enemy = this.spawnEnemy(pool[Math.floor(this.random() * pool.length)], true, false, {
-          x: e.x + Math.cos((i / count) * TAU) * 90,
-          y: e.y + Math.sin((i / count) * TAU) * 90,
-        });
-        enemy.summonedBy = e.id;
-        spawned.push(enemy);
-      }
-      return spawned;
-    };
-    if (followup) {
-      // 连招由半血后的引力排定，施法间的回血不改变这一组剑招。
-      swordTide(true);
-      this.#zhuxianSword(e, true);
-      this.announce('九天执劫仙尊 · 天罡剑潮 · 诛仙一剑');
-      return;
-    }
-    if (stage === FINAL_TRIAL_STAGE && phase >= 6) {
-      if (phase === 6) {
-        const borrowed = Math.floor(this.random() * 6);
-        const shots = this.shots.length,
-          zones = this.zones.length,
-          enemies = this.enemies.length;
-        try {
-          e.bossStage = borrowed;
-          if (borrowed === 4) this.#castShadowShift(e, nx, ny);
-          else if (borrowed === 5) this.#castCelestialSweep(e, p);
-          else this.castBossMechanic(e, nx, ny);
-        } finally {
-          e.bossStage = FINAL_TRIAL_STAGE;
-        }
-        for (const shot of this.shots.slice(shots)) shot.color = SOVEREIGN_GOLD;
-        for (const zone of this.zones.slice(zones)) zone.color = SOVEREIGN_GOLD;
-        for (const child of this.enemies.slice(enemies))
-          if (child.bossSummon) child.bossSummon.color = SOVEREIGN_GOLD;
-        this.announce(
-          `${STAGES[stage].boss} · 万劫归一 · ${bossSkills(borrowed, false)[borrowed >= 4 ? 4 : 3]}`,
-        );
-      } else if (phase === 7) {
-        this.#sovereignJudgement(e);
-        this.announce('九天执劫仙尊 · 天劫审判 · 雷落');
-      } else if (phase === 8) {
-        e.gravityUntil = this.time + 2;
-        this.gravityRing(e);
-        e.gravityFollowup = true;
-        this.announce('九天执劫仙尊 · 归墟引力 · 逆着引力走出去');
-      } else {
-        this.#zhuxianSword(e);
-        this.announce('九天执劫仙尊 · 诛仙一剑');
-      }
-      return;
-    }
-    this.announce(`${STAGES[stage].boss} · ${bossSkills(stage, this.isFinalTrial)[phase]}`);
-    if (stage === 2 && phase === 4) {
-      this.startBossCharge(e, nx, ny);
-      e.chargeFollowup = true;
-      return;
-    }
-    if (stage === 4 && phase === 4) {
-      this.#castShadowShift(e, nx, ny);
-      return;
-    }
-    if (stage === 5 && phase === 4) {
-      this.#castCelestialSweep(e, p);
-      return;
-    }
-    if (stage === 5 && phase === 5) {
-      for (let i = 0; i < 3; i++) {
-        const x = p.x + nx * (260 + i * 140),
-          y = p.y + ny * (260 + i * 140);
-        const gap = (this.random() - 0.5) * 440;
-        for (const [from, to] of [
-          [-320, gap - 65],
-          [gap + 65, 320],
-        ]) {
-          this.zone(
-            x - ny * from,
-            y + nx * from,
-            16,
-            4,
-            e.damage * 0.6,
-            STAGES[5].color,
-            'enemy-thunderpath',
-            0.8,
-            true,
-          );
-          Object.assign(this.zones.at(-1)!, {
-            endX: x - ny * to,
-            endY: y + nx * to,
-            vx: -nx * 90,
-            vy: -ny * 90,
-          });
-        }
-      }
-      this.announce('太虚劫灵 · 雷网横移 · 寻缺口穿过');
-      return;
-    }
-    if (stage < 6 && phase === 3) {
-      this.castBossMechanic(e, nx, ny);
-      return;
-    }
-    switch (stage) {
-      case 0:
-        if (phase === 0) ringZones(6, 130, 42, 2, 0.3);
-        else if (phase === 1) fan(7, 1.15, 170);
-        else summons(3);
-        break;
-      case 1:
-        if (phase === 0) {
-          fan(9, 1.5, 200);
-          fan(8, 1.5 * (7 / 8), 145);
-        } else if (phase === 1)
-          for (let i = -2; i <= 2; i++)
-            blast(p.x - ny * i * 85, p.y + nx * i * 85, 50, 3, 1.0 + Math.abs(i) * 0.18);
-        else {
-          ring(20, 180);
-          // 慢环错开半个弹距，落在快环两发之间，避免同轨重叠。
-          fan(20, (TAU * 19) / 20, 130, this.time * 0.25 + TAU / 40);
-        }
-        break;
-      case 2:
-        if (phase === 0) {
-          this.startBossCharge(e, nx, ny);
-        } else if (phase === 1) {
-          // 快慢三层冰牙，施法时锁定方向，玩家侧移后不再追踪。
-          fan(3, 0.5, 240);
-          fan(2, 0.22, 180);
-          fan(2, 0.38, 130);
-        } else ringZones(8, 145, 46, 2, 0.4);
-        break;
-      case 3: {
-        const pools = () => {
-          blast(p.x, p.y, 62, 5);
-          for (const x of [-100, 100])
-            for (const y of [-75, 75]) blast(p.x + x, p.y + y, 62, 5, 1.25);
-        };
-        const arrows = () => {
-          const shots = fan(5, 0.75, this.tribulation ? 160 : 190);
-          if (!this.tribulation)
-            for (const shot of shots) {
-              shot.miasmaArrow = true;
-              shot.miasmaDamage = e.damage;
-            }
-        };
-        const together = enraged && !this.tribulation;
-        if (phase === 0) {
-          pools();
-          if (together) arrows();
-        } else if (phase === 1) {
-          arrows();
-          if (together) pools();
-        } else {
-          const guards = summons(4);
-          if (!this.tribulation) for (const guard of guards) guard.deathMiasma = e.damage;
-        }
-        break;
-      }
-      case 4:
-        if (phase === 0) summons(6);
-        else if (phase === 1) ring(20, 200);
-        else {
-          ringZones(6, 165, 52, 2);
-          blast(p.x, p.y, 60, 0.5, 1.6);
-        }
-        break;
-      case 5:
-        if (phase === 0) {
-          for (let i = -2; i <= 2; i++) {
-            blast(p.x + i * 105, p.y, 48);
-            if (i !== 0) blast(p.x, p.y + i * 105, 48, 0.5, 1.45);
-          }
-        } else if (phase === 1) ring(22, 175);
-        else ringZones(5, 95, 70, 0.5, 0.4);
-        break;
-      case FINAL_TRIAL_STAGE:
-        if (phase === 0) ring(enraged ? 32 : 24, 185);
-        else if (phase === 1)
-          for (let i = -2; i <= 2; i++)
-            blast(p.x + i * 105, p.y + (i % 2) * 65, 88, 0.5, 1.0 + Math.abs(i) * 0.22);
-        else if (phase === 2) {
-          ringZones(8, 180, 60, 0.5, 0.45);
-          blast(p.x, p.y, 80, 0.5, 1.8);
-        } else if (phase === 3) {
-          swordTide();
-        } else if (phase === 4) {
-          this.#heavenlySoldiers(e);
-        } else {
-          this.startBossCharge(e, nx, ny, 1);
-          blast(e.x, e.y, 85);
-        }
-        break;
-    }
-  }
-  #castShadowShift(e: Enemy, nx: number, ny: number) {
-    for (const side of [-150, 0, 300]) {
-      if (this.enemies.length >= (this.isFinalTrial ? 210 : 240)) break;
-      const illusion = this.spawnEnemy(
-        58,
-        false,
-        false,
-        {
-          x: e.x - ny * side,
-          y: e.y + nx * side,
-        },
-        undefined,
-        false,
-      );
-      illusion.illusionOf = e.id;
-      illusion.radius = e.radius;
-      illusion.hp = illusion.maxHp = Math.max(1, Math.round(e.maxHp * 0.03));
-      illusion.damage = illusion.speed = 0;
-      illusion.elite = false;
-      illusion.cooldown = illusion.windup = 0.8;
-      illusion.pendingSkill = 'soul';
-    }
-    this.#effect(e.x, e.y, 0.8, 55, '#baa2d0', 'pulse');
-    e.x -= ny * 150;
-    e.y += nx * 150;
-  }
-  #castCelestialSweep(e: Enemy, p: Point) {
-    const center = { x: e.x, y: e.y };
-    const start = Math.atan2(p.y - e.y, p.x - e.x) + ((this.random() < 0.5 ? 1 : -1) * Math.PI) / 2;
-    const speed = ((this.random() < 0.5 ? 1 : -1) * Math.PI) / 3;
-    for (let i = 0; i < 2; i++) {
-      const angle = start + i * Math.PI;
-      this.zone(center.x, center.y, 16, 3, e.damage, STAGES[5].color, 'boss-sweep', 1, true);
-      Object.assign(this.zones.at(-1)!, {
-        spinCenter: { ...center },
-        spinAngle: angle,
-        spinStart: angle,
-        spinSpeed: speed,
-        spinInner: 75,
-        spinOuter: 900,
-      });
-      rotateZone(this.zones.at(-1)!);
-    }
-    this.announce('太虚劫灵 · 周天星轨 · 看箭头，随轨而行');
-  }
-
-  #zhuxianSword(e: Enemy, enraged = e.hp < e.maxHp / 2) {
-    const d = distance(e, this.player) || 1;
-    const direction =
-      d > 1 ? { x: (this.player.x - e.x) / d, y: (this.player.y - e.y) / d } : { x: 1, y: 0 };
-    const shot = this.hostileShot(
-      e,
-      direction.x,
-      direction.y,
-      0,
-      e.damage * BOSS_MECHANICS.swordDamage,
-    );
-    const launchAt = enraged ? BOSS_MECHANICS.swordWarmupEnraged : BOSS_MECHANICS.swordWarmup;
-    shot.bossMotion = { kind: 'sword', direction, launchAt };
-    shot.life = launchAt + BOSS_MECHANICS.swordFlight;
-    shot.radius = 9;
-    shot.color = SOVEREIGN_GOLD;
-    const { x, y, vx, vy } = bossShotPose(shot);
-    Object.assign(shot, { x, y, vx, vy });
-  }
-
-  #heavenlySoldiers(e: Enemy) {
-    const rules = BOSS_MECHANICS;
-    const taken = new Set(
-      this.enemies
-        .filter((c) => !c.dead && c.summonedBy === e.id && c.bossSummon?.slot !== undefined)
-        .map((c) => c.bossSummon!.slot!),
-    );
-    const base = Math.atan2(this.player.y - e.y, this.player.x - e.x);
-    for (let slot = 0; slot < rules.soldierCount; slot++) {
-      if (taken.has(slot) || this.enemies.length >= 210) continue;
-      const a = base + (slot / rules.soldierCount) * TAU;
-      const child = this.spawnEnemy(
-        24,
-        true,
-        false,
-        {
-          x: this.player.x + Math.cos(a) * (rules.soldierRing + 120),
-          y: this.player.y + Math.sin(a) * (rules.soldierRing + 120),
-        },
-        undefined,
-        false,
-      );
-      child.summonedBy = e.id;
-      child.bossSummon = { kind: 'wolf', age: 0, side: 1, round: 0, slot, color: SOVEREIGN_GOLD };
-      child.hp = child.maxHp = e.maxHp * rules.soldierHp;
-      child.damage = e.damage * rules.soldierDamage;
-      child.speed = Math.max(child.speed, 210);
-      child.radius = 26;
-      child.cooldown = 99;
-      this.#effect(child.x, child.y, 0.5, child.radius, SOVEREIGN_GOLD, 'pulse');
-    }
+    runCastBossSkill(this, this.#bossCombatOps, e, nx, ny);
   }
   get gravityBoss() {
     return this.isFinalTrial && this.state !== 'won' && this.state !== 'lost'
@@ -2280,315 +1912,23 @@ export class Game {
         )
       : undefined;
   }
-  #sovereignJudgement(e: Enemy) {
-    for (let i = 0; i < 3; i++)
-      this.zone(
-        this.player.x + this.input.x * 65 * i,
-        this.player.y + this.input.y * 65 * i,
-        60,
-        0.5,
-        e.damage * 1.2,
-        '#d2b5ff',
-        'boss-judgement',
-        0.8 + i * 0.4,
-        true,
-      );
-  }
-  private gravityRing(e: Enemy) {
-    for (let i = 0; i < 24; i++) {
-      const angle = this.time * 0.25 + (i / 23 - 0.5) * ((TAU * 23) / 24);
-      this.hostileShot(e, Math.cos(angle), Math.sin(angle), 170, e.damage * 0.75);
-    }
-  }
   private clearSovereignSkills() {
-    for (const e of this.enemies) {
-      delete e.judgements;
-      delete e.gravityUntil;
-      delete e.gravityFollowup;
-    }
+    runClearSovereignSkills(this);
   }
   private updateSovereignSkills(dt: number) {
-    if (!this.isFinalTrial) return;
-    for (const e of this.enemies) {
-      if (!e.boss || e.bossStage !== 6) continue;
-      if (e.dead || e.hp <= 0) {
-        delete e.judgements;
-        delete e.gravityUntil;
-        delete e.gravityFollowup;
-        continue;
-      }
-      if (e.gravityUntil !== undefined) {
-        const before = this.time - dt;
-        const active = Math.min(dt, Math.max(0, e.gravityUntil - before));
-        const d = distance(e, this.player);
-        if (this.immobilized <= 0 && d > 0 && active > 0) {
-          const pull = Math.min(d, 90 * active);
-          this.player.x += ((e.x - this.player.x) / d) * pull;
-          this.player.y += ((e.y - this.player.y) / d) * pull;
-          this.player.moving = true;
-        }
-        // 由保存的战斗时刻推导跨过第1秒，续局不会重复或漏发第二环。
-        if (before < e.gravityUntil - 1 && this.time >= e.gravityUntil - 1) this.gravityRing(e);
-        if (this.time >= e.gravityUntil) delete e.gravityUntil;
-      }
-      if (e.judgements) {
-        for (const at of e.judgements) if (this.time >= at) this.#sovereignJudgement(e);
-        e.judgements = e.judgements.filter((at) => at > this.time);
-        if (!e.judgements.length) delete e.judgements;
-      }
-    }
+    runUpdateSovereignSkills(this, this.#bossCombatOps, dt);
   }
   private castBossPursuit(e: Enemy, nx: number, ny: number) {
-    if ((e.bossStage ?? this.stage) === 3) {
-      const native = !this.tribulation;
-      const speed = native ? BOSS_MECHANICS.nativePursuitMiasmaSpeed : 32;
-      this.zone(
-        e.x + nx * 165,
-        e.y + ny * 165,
-        native ? 70 : 58,
-        native ? BOSS_MECHANICS.nativeMiasmaLife : 6,
-        e.damage * 0.8,
-        STAGES[3].color,
-        'boss-miasma',
-        1.2,
-        true,
-      );
-      const z = this.zones.at(-1)!;
-      Object.assign(z, { vx: nx * speed, vy: ny * speed });
-      if (native) z.settle = true;
-    } else {
-      this.#effect(e.x, e.y, 0.7, e.radius, STAGES[4].color, 'pulse');
-      e.x = this.player.x - nx * 260;
-      e.y = this.player.y - ny * 260;
-      const guards = this.enemies.filter(
-        (c) => !c.dead && c.summonedBy === e.id && !c.bossSummon && c.illusionOf === undefined,
-      );
-      guards.forEach((guard, i) => {
-        this.#effect(guard.x, guard.y, 0.5, guard.radius, STAGES[4].color, 'pulse');
-        const a = (i / guards.length) * TAU;
-        guard.x = e.x + Math.cos(a) * 90;
-        guard.y = e.y + Math.sin(a) * 90;
-        this.#effect(guard.x, guard.y, 0.5, guard.radius, STAGES[4].color, 'pulse');
-      });
-    }
+    runCastBossPursuit(this, this.#bossCombatOps, e, nx, ny);
   }
   private castBossMechanic(e: Enemy, nx: number, ny: number) {
-    const stage = e.bossStage ?? this.stage,
-      rules = BOSS_MECHANICS;
-    if (stage === 0 || stage === 2) {
-      const kind = stage === 0 ? 'heart' : 'wolf';
-      const limit = stage === 0 ? rules.heartLimit : rules.wolfLimit;
-      const alive = countMatching(
-        this.enemies,
-        (c) =>
-          !c.dead &&
-          c.bossSummon?.kind === kind &&
-          c.summonedBy === e.id &&
-          // 仙尊天兵复用 wolf 状态机，但不是双狼合猎召唤物，不占狼的数量上限。
-          (kind !== 'wolf' || c.bossSummon.slot === undefined),
-      );
-      for (let i = alive; i < limit && this.enemies.length < (this.isFinalTrial ? 210 : 240); i++) {
-        const side = i % 2 ? -1 : 1;
-        const angle =
-          stage === 0 ? (i / limit) * TAU + Math.atan2(ny, nx) : Math.atan2(ny, nx) + side * 1.15;
-        const center = stage === 0 ? this.player : e;
-        const child = this.spawnEnemy(
-          stage === 0 ? 10 : 41,
-          stage === 0 || stage === 2,
-          false,
-          {
-            x: center.x + Math.cos(angle) * 145,
-            y: center.y + Math.sin(angle) * 145,
-          },
-          undefined,
-          false,
-        );
-        child.summonedBy = e.id;
-        child.bossSummon = { kind, age: 0, side, ...(kind === 'wolf' ? { round: 0 } : {}) };
-        if (stage === 2) child.hp = child.maxHp = Math.max(child.maxHp, e.maxHp * 0.08);
-        child.radius = stage === 0 ? 20 : 23;
-        child.damage = stage === 0 ? 0 : Math.max(child.damage, e.damage * 0.65);
-        child.speed = stage === 0 ? 0 : Math.max(child.speed, 210);
-        child.dx = nx;
-        child.dy = ny;
-        child.cooldown = 99;
-        if (stage === 0) {
-          this.zone(
-            child.x,
-            child.y,
-            58,
-            rules.heartLife - rules.heartGrow,
-            e.damage * 0.55,
-            STAGES[0].color,
-            'boss-roots',
-            rules.heartGrow,
-            true,
-          );
-          this.zones.at(-1)!.sourceId = child.id;
-        }
-      }
-    } else if (stage === 1) {
-      const count = Math.min(
-        9,
-        18 - countMatching(this.shots, (b) => b.bossMotion?.kind === 'return'),
-      );
-      for (let i = 0; i < count; i++) {
-        const a = Math.atan2(ny, nx) + (i / Math.max(1, count - 1) - 0.5) * 1.2;
-        const speed = !this.tribulation ? rules.nativeReturnSpeed : rules.returnSpeed;
-        const shot = this.hostileShot(e, Math.cos(a), Math.sin(a), speed, e.damage * 0.6);
-        shot.bossMotion = { kind: 'return', velocity: { x: shot.vx, y: shot.vy } };
-        shot.life = rules.returnWarmup + 2 * bossReturnOut(shot) + rules.returnRest;
-        shot.radius = 10;
-      }
-    } else if (stage === 3) {
-      // 原生与终关一致；天劫事件保持原参数。
-      const native = !this.tribulation;
-      const speed = native ? rules.nativeMiasmaSpeed : 24;
-      for (const side of [-105, 0, 105]) {
-        this.zone(
-          this.player.x + nx * (side ? 60 : 0) - ny * side,
-          this.player.y + ny * (side ? 60 : 0) + nx * side,
-          native ? 75 : 62,
-          native ? rules.nativeMiasmaLife : 6,
-          e.damage,
-          STAGES[3].color,
-          'boss-miasma',
-          1.2 + (side ? 0.25 : 0),
-          true,
-        );
-        const z = this.zones.at(-1)!;
-        z.vx = -ny * Math.sign(side || 1) * speed;
-        z.vy = nx * Math.sign(side || 1) * speed;
-        if (native) z.settle = true;
-      }
-    } else if (stage === 4) {
-      const count = Math.min(
-        5,
-        10 - countMatching(this.shots, (b) => b.bossMotion?.kind === 'memory'),
-      );
-      if (count <= 0) return;
-      const trail = this.playerTrail.map((p) => ({ x: p.x, y: p.y }));
-      // 足迹不足 2 点时，以冥主到修士连线上的点代替。
-      const source =
-        trail.length >= 2
-          ? trail
-          : [
-              { x: e.x, y: e.y },
-              { x: this.player.x, y: this.player.y },
-            ];
-      for (let i = 0; i < count; i++) {
-        // 从最旧足迹起，均匀取 5 个点（不含最新一点）。
-        const t = (i / 5) * (source.length - 1);
-        const a = source[Math.floor(t)],
-          z = source[Math.min(source.length - 1, Math.floor(t) + 1)];
-        const f = t - Math.floor(t);
-        const spawn = { x: a.x + (z.x - a.x) * f, y: a.y + (z.y - a.y) * f };
-        const shot = this.hostileShot(e, nx, ny, rules.memorySpeed, e.damage * 0.6);
-        shot.x = spawn.x;
-        shot.y = spawn.y;
-        shot.origin = { ...spawn };
-        shot.bossMotion = {
-          kind: 'memory',
-          path: [{ ...spawn }, { ...spawn }],
-          warmup: rules.memoryWarmup + i * rules.memoryStagger,
-        };
-        shot.life = shot.bossMotion.warmup + 10;
-        shot.radius = 10;
-      }
-    } else if (stage === 5) {
-      const count = 5;
-      if (countMatching(this.shots, (b) => b.bossMotion?.kind === 'star') >= 10) return;
-      for (let i = 0; i < count; i++) {
-        const shot = this.hostileShot(e, 1, 0, 220, e.damage * 0.85);
-        shot.bossMotion = {
-          kind: 'star',
-          center: { x: e.x, y: e.y },
-          angle: (i / count) * TAU,
-          launchAt: 1.3 + i * 0.35,
-        };
-        shot.life = shot.bossMotion.launchAt + 1.8;
-        shot.radius = 12;
-        const { x, y, vx, vy } = bossShotPose(shot);
-        Object.assign(shot, { x, y, vx, vy });
-      }
-    }
+    runCastBossMechanic(this, this.#bossCombatOps, e, nx, ny);
   }
   private updateBossSummon(e: Enemy, dt: number) {
-    const state = e.bossSummon!;
-    const chargeSpan = BOSS_MECHANICS.wolfWindup + BOSS_MECHANICS.wolfDash;
-    const before = state.round ?? state.age % (BOSS_MECHANICS.wolfFlank + chargeSpan);
-    state.age += dt;
-    e.flash = Math.max(0, e.flash - dt);
-    const owner = this.enemies.find((b) => b.id === e.summonedBy && !b.dead);
-    if (
-      !owner ||
-      (state.kind === 'heart'
-        ? state.age > BOSS_MECHANICS.heartLife
-        : state.slot === undefined && state.age > BOSS_MECHANICS.wolfLife)
-    ) {
-      e.dead = true;
-      return;
-    }
-    if (state.kind === 'heart') {
-      this.#anchorHeart(e);
-      return;
-    }
-    state.round = before + dt;
-    if (state.round < BOSS_MECHANICS.wolfFlank) {
-      const angle = Math.atan2(this.player.y - owner.y, this.player.x - owner.x);
-      const [tx, ty] =
-        state.slot !== undefined
-          ? [
-              this.player.x +
-                Math.cos(angle + (state.slot / BOSS_MECHANICS.soldierCount) * TAU) *
-                  BOSS_MECHANICS.soldierRing,
-              this.player.y +
-                Math.sin(angle + (state.slot / BOSS_MECHANICS.soldierCount) * TAU) *
-                  BOSS_MECHANICS.soldierRing,
-            ]
-          : [
-              this.player.x - Math.sin(angle) * state.side * 145,
-              this.player.y + Math.cos(angle) * state.side * 145,
-            ];
-      const d = Math.hypot(tx - e.x, ty - e.y) || 1,
-        travel = Math.min(d, e.speed * dt);
-      e.x += ((tx - e.x) / d) * travel;
-      e.y += ((ty - e.y) / d) * travel;
-    } else {
-      const previous = chargeSpan - Math.max(0, before - BOSS_MECHANICS.wolfFlank);
-      e.charge = Math.max(0, chargeSpan - (state.round - BOSS_MECHANICS.wolfFlank));
-      if (e.charge < 1e-9) e.charge = 0;
-      // 双狼蓄力期间每帧追瞄；天兵只在进入蓄力的第一帧瞄准一次，之后方向固定。
-      if (
-        state.slot !== undefined
-          ? before <= BOSS_MECHANICS.wolfFlank
-          : previous > BOSS_MECHANICS.wolfDash
-      ) {
-        const d = distance(e, this.player) || 1;
-        e.dx = (this.player.x - e.x) / d;
-        e.dy = (this.player.y - e.y) / d;
-      }
-      const travel =
-        (Math.min(BOSS_MECHANICS.wolfDash, previous) -
-          Math.min(BOSS_MECHANICS.wolfDash, e.charge)) *
-        380;
-      e.x += e.dx * travel;
-      e.y += e.dy * travel;
-      if (e.charge <= BOSS_MECHANICS.wolfDash && distance(e, this.player) < e.radius + 13)
-        this.hurtPlayer(e.damage, false, false, contactDamageSource(e, this));
-      if (e.charge === 0) state.round = 0;
-    }
-  }
-  #anchorHeart(e: Enemy) {
-    // 木心扎根于藤圈中心，不受击退与牵引影响。
-    const root = this.zones.find((z) => z.sourceId === e.id);
-    if (!root) return;
-    e.x = root.x;
-    e.y = root.y;
+    runUpdateBossSummon(this, e, dt);
   }
   #anchorHearts() {
-    for (const e of this.enemies)
-      if (!e.dead && e.bossSummon?.kind === 'heart') this.#anchorHeart(e);
+    runAnchorHearts(this);
   }
   #nearest(at: Point, excluded = new Set<number>(), range = 950) {
     let result: Enemy | undefined,
