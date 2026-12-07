@@ -1,6 +1,5 @@
 import { debugAccess } from './services/debug-access.ts';
 import { leaderboardUnavailableContent } from './leaderboard/leaderboard-notice.ts';
-import type { EndlessBoard } from './leaderboard/endless-board.ts';
 import {
   TAMPERED_LEADERBOARD_MESSAGE,
   sealSaveSnapshot,
@@ -20,6 +19,7 @@ import {
   LeaderboardPreference,
   leaderboardSettings,
 } from './leaderboard/leaderboard-preference.ts';
+import { createEndlessResultFlow } from './leaderboard/endless-result-flow.ts';
 import { DamageNumbersPreference } from './battle/damage-numbers.ts';
 import { JourneyCardPanel } from './content/journey-card-panel.ts';
 import { PanelHost, type PanelLocation } from './ui/panel-host.ts';
@@ -96,8 +96,6 @@ import {
   fullscreenButton,
   retreatEstimate,
   damageReport,
-  damageTakenReport,
-  fatalHitLine,
   updateStorySoundButton,
   telemetryRow,
   ERROR_NOTICE_ACTIONS,
@@ -124,7 +122,6 @@ import {
   type SpiritRootId,
   type ElementId,
   adSupplies,
-  formatTime,
 } from './core/data.ts';
 import {
   parseSave,
@@ -150,13 +147,7 @@ import {
   type BirthInheritance,
 } from './core/progress.ts';
 import { Game } from './battle/game.ts';
-import {
-  adoptLegacyEndless,
-  betterEndless,
-  readEndlessBest,
-  resetEndlessForNewLife,
-  writeEndlessBest,
-} from './battle/endless.ts';
+import { adoptLegacyEndless, resetEndlessForNewLife } from './battle/endless.ts';
 import {
   exportSave,
   importSave,
@@ -433,6 +424,24 @@ const endlessBoardSource = new ModuleSource<EndlessBoardModule>((attempt) =>
     ? retryModule<EndlessBoardModule>('endless-board-entry', 'leaderboard', attempt)
     : import('./leaderboard/endless-board-entry.ts'),
 );
+
+const endlessFlow = createEndlessResultFlow({
+  modal,
+  game: () => game,
+  save,
+  panel: () => panel,
+  setPanel: (value) => {
+    panel = value;
+  },
+  persist: () => persist(),
+  rankingEnabled: () => rankingEnabled(),
+  boardSource: endlessBoardSource,
+  panelFrame: (title, subtitle, body) => panelFrame(title, subtitle, body),
+  rememberPanel: () => rememberPanel(),
+  restorePanel: (location) => restorePanel(location),
+  renderPanel: () => renderPanel(),
+  renderLobby: (years?: number) => renderLobby(years),
+});
 let rankingOffer: InstanceType<RankingModule['LeaderboardOffer']> | null = null;
 let rankingPanel: InstanceType<RankingModule['LeaderboardPanel']> | null = null;
 let rankingReturn: PanelLocation | null = null;
@@ -442,11 +451,6 @@ let rankingLoadFailedSeed: number | null = null;
 let rankingEpoch = 0;
 let rankingTestAllowed = false;
 let rankingTestCheck: Promise<boolean> | null = null;
-let endlessResultKey = '';
-let endlessResultSeq = 0;
-let endlessUploadState: { seq: number; key: string; text: string } | null = null;
-let endlessBoardEpoch = 0;
-let endlessBoardReturn: { panel: string; location: PanelLocation | null } | null = null;
 let lastMortalTick = performance.now();
 let nextMortalStatus = 0;
 const guideSource = new GuideSource();
@@ -1499,230 +1503,6 @@ function renderDeath() {
   modal.innerHTML = deathModal(game);
   modal.querySelector<HTMLButtonElement>('button')?.focus();
 }
-function renderEndlessResult(replay = false) {
-  if (!game?.endless) return;
-  const record = {
-    round: game.endlessRound,
-    seconds: game.time,
-    bosses: game.endlessBosses,
-    at: Date.now(),
-    start: game.endlessStart,
-  };
-  const key = `${record.round}|${Math.floor(record.seconds)}|${record.bosses}|${record.start ?? 1}`;
-  if (!replay || key !== endlessResultKey) {
-    endlessResultKey = key;
-    endlessResultSeq++;
-    endlessUploadState = null;
-  }
-  const seq = endlessResultSeq;
-  const best = readEndlessBest(save);
-  const isNew = betterEndless(record, best);
-  if (isNew) {
-    writeEndlessBest(save, record);
-    persist();
-  }
-  const shown = isNew || !best ? record : best;
-  const started = (shown.start ?? 1) > 1 ? ` · 自第 ${shown.start} 轮起` : '';
-  const board = rankingEnabled();
-  panel = 'endless-result';
-  modal.innerHTML = `<div class="modal-backdrop"><section class="result-panel" role="dialog" aria-modal="true" aria-label="劫海试剑结算"><div class="eyebrow">劫海试剑</div><h2>剑止于此</h2><p>到达第 ${record.round} 轮 · 坚持 ${formatTime(record.seconds)} · 击败妖王 ${record.bosses} 位${(record.start ?? 1) > 1 ? ` · 自第 ${record.start} 轮起` : ''}</p>${fatalHitLine(game)}${isNew ? '<p class="boss-reward">新纪录</p>' : ''}<p class="panel-note">本机最佳 · 第 ${shown.round} 轮 · ${formatTime(shown.seconds)} · ${shown.bosses} 位妖王${started}</p><details class="disclosure settlement-details"><summary>伤害与承伤明细</summary>${damageReport(game)}${damageTakenReport(game)}</details><div class="result-actions"><button class="primary-button" data-action="endless-retry">再试一次</button>${board ? '<button class="secondary-button" data-action="endless-board">劫海榜</button>' : ''}<button class="secondary-button" data-action="endless-exit">返回</button></div></section></div>`;
-  if (board && endlessUploadState?.seq === seq)
-    setEndlessResultNote(key, seq, endlessUploadState.text);
-  if (board) {
-    void endlessBoardSource.load().then(
-      (module) => {
-        if (panel !== 'endless-result' || endlessResultSeq !== seq) return;
-        uploadEndlessRecord(module, record, key, seq);
-      },
-      () => {
-        if (panel !== 'endless-result' || endlessResultSeq !== seq) return;
-        endlessUploadState = { seq, key, text: '劫海榜暂未更新，下次结算时会再试。' };
-        setEndlessResultNote(key, seq, endlessUploadState.text);
-      },
-    );
-  }
-  modal.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
-}
-function setEndlessResultNote(key: string, seq: number, text: string) {
-  if (panel !== 'endless-result' || endlessResultKey !== key || endlessResultSeq !== seq) return;
-  const existing = modal.querySelector<HTMLElement>('[data-endless-board-note]');
-  if (!text) {
-    existing?.remove();
-    return;
-  }
-  if (existing) {
-    existing.textContent = text;
-    return;
-  }
-  const best = modal.querySelector<HTMLElement>('.result-panel .panel-note');
-  if (!best) return;
-  const note = document.createElement('p');
-  note.className = 'panel-note';
-  note.dataset.endlessBoardNote = '';
-  note.textContent = text;
-  best.after(note);
-}
-function uploadEndlessRecord(
-  module: EndlessBoardModule,
-  record: { round: number; seconds: number; bosses: number; at: number; start?: number },
-  key: string,
-  seq: number,
-) {
-  if (endlessUploadState?.seq === seq && endlessUploadState.key === key) {
-    setEndlessResultNote(key, seq, endlessUploadState.text);
-    return;
-  }
-  const plan = module.endlessUploadPlan({
-    tampered: save.factsTampered,
-    named: module.hasEndlessName(),
-    record,
-    uploaded: module.readEndlessUploaded(),
-  });
-  if (plan === 'tampered') {
-    endlessUploadState = { seq, key, text: '此存档未通过完整性校验，劫海成绩不上榜。' };
-    setEndlessResultNote(key, seq, endlessUploadState.text);
-    return;
-  }
-  if (plan === 'unnamed') {
-    endlessUploadState = { seq, key, text: '留名万魂幡后，劫海成绩将自动上榜。' };
-    setEndlessResultNote(key, seq, endlessUploadState.text);
-    return;
-  }
-  if (plan === 'skip') {
-    endlessUploadState = { seq, key, text: '' };
-    setEndlessResultNote(key, seq, '');
-    return;
-  }
-  endlessUploadState = { seq, key, text: '正在记入劫海榜…' };
-  setEndlessResultNote(key, seq, endlessUploadState.text);
-  const controller = new AbortController();
-  const timer = window.setTimeout(() => controller.abort(), 10000);
-  void module.submitEndlessRecord(record, controller.signal).then(
-    (result) => {
-      window.clearTimeout(timer);
-      module.rememberEndlessUploaded(record);
-      if (endlessUploadState?.seq !== seq) return;
-      endlessUploadState = {
-        seq,
-        key,
-        text:
-          result.status === 'saved'
-            ? result.ahead < 100
-              ? `已记入劫海榜 · 第 ${result.ahead + 1} 名`
-              : '已记入劫海榜 · 未入前百'
-            : '',
-      };
-      setEndlessResultNote(key, seq, endlessUploadState.text);
-    },
-    (error) => {
-      window.clearTimeout(timer);
-      if (endlessUploadState?.seq !== seq) return;
-      endlessUploadState = {
-        seq,
-        key,
-        text:
-          (error as { code?: string } | null)?.code === 'unnamed'
-            ? '留名万魂幡后，劫海成绩将自动上榜。'
-            : '劫海榜暂未更新，下次结算时会再试。',
-      };
-      setEndlessResultNote(key, seq, endlessUploadState.text);
-    },
-  );
-}
-function openEndlessBoard(from: string) {
-  if (!rankingEnabled() || (from !== 'endless' && from !== 'endless-result')) return;
-  endlessBoardReturn = {
-    panel: from,
-    location: from === 'endless' ? rememberPanel() : null,
-  };
-  panel = 'endless-board';
-  renderEndlessBoard();
-}
-function closeEndlessBoard() {
-  const back = endlessBoardReturn;
-  endlessBoardReturn = null;
-  endlessBoardEpoch++;
-  if (back?.panel === 'endless') {
-    panel = 'endless';
-    if (back.location) restorePanel(back.location);
-    else renderPanel();
-    return;
-  }
-  if (back?.panel === 'endless-result') {
-    renderEndlessResult(true);
-    return;
-  }
-  panel = '';
-  modal.innerHTML = '';
-  renderLobby();
-}
-function renderEndlessBoard() {
-  const epoch = ++endlessBoardEpoch;
-  panelFrame(
-    '劫海榜',
-    '劫海试剑 · 前一百名',
-    '<div data-endless-board-host><p class="panel-note" role="status">正在读取榜单…</p></div>',
-  );
-  const host = modal.querySelector<HTMLElement>('[data-endless-board-host]')!;
-  const current = () =>
-    host.isConnected && panel === 'endless-board' && epoch === endlessBoardEpoch;
-  const fail = () => {
-    if (!current()) return;
-    host.innerHTML =
-      '<p class="panel-note">榜单暂不可用，请重试。</p><button class="secondary-button endless-board-refresh" data-action="endless-board-refresh">刷新</button>';
-  };
-  host.innerHTML = '<p class="panel-note" role="status">正在读取榜单…</p>';
-  void endlessBoardSource.load().then((module) => {
-    if (!current()) return;
-    void module.readEndlessBoard().then((board) => {
-      if (current()) renderEndlessBoardList(host, board);
-    }, fail);
-  }, fail);
-}
-function renderEndlessBoardList(host: HTMLElement, board: EndlessBoard) {
-  host.replaceChildren();
-  if (!board.entries.length) {
-    host.innerHTML = '<p class="panel-note">尚无人记入劫海榜。</p>';
-  } else {
-    const list = document.createElement('ol');
-    list.className = 'leaderboard-entries';
-    const selfName = board.self?.name;
-    board.entries.forEach((entry, index) => {
-      const row = document.createElement('li');
-      const self = !!selfName && entry.name === selfName;
-      if (self) row.className = 'endless-board-self';
-      const rank = document.createElement('span');
-      rank.className = 'leaderboard-rank';
-      rank.textContent = String(index + 1);
-      const name = document.createElement('strong');
-      name.className = 'leaderboard-name';
-      name.textContent = entry.name;
-      name.title = entry.name;
-      const round = document.createElement('strong');
-      round.className = 'leaderboard-score';
-      round.textContent = `第 ${entry.round} 轮`;
-      const meta = document.createElement('div');
-      meta.className = 'leaderboard-meta';
-      const labels = [formatTime(entry.seconds), `妖王 ${entry.bosses} 位`];
-      if (entry.start > 1) labels.push(`自第 ${entry.start} 轮起`);
-      if (self) labels.unshift('本机');
-      for (const label of labels) {
-        const span = document.createElement('span');
-        span.textContent = label;
-        meta.append(span);
-      }
-      row.append(rank, name, round, meta);
-      list.append(row);
-    });
-    host.append(list);
-  }
-  const back = document.createElement('button');
-  back.type = 'button';
-  back.className = 'secondary-button leaderboard-return';
-  back.dataset.action = 'endless-board-close';
-  back.textContent = '返回';
-  host.append(back);
-}
 function showReviveAd() {
   return sceneFlow.showReviveAd(shellBindings());
 }
@@ -2390,15 +2170,15 @@ function handleAction(action: string, id?: string) {
     rankingEnabled() &&
     (panel === 'endless' || panel === 'endless-result')
   ) {
-    openEndlessBoard(panel);
+    endlessFlow.openBoard(panel);
     return;
   }
   if (panel === 'endless-board' && action === 'endless-board-refresh') {
-    renderEndlessBoard();
+    endlessFlow.renderBoard();
     return;
   }
   if (panel === 'endless-board' && (action === 'close' || action === 'endless-board-close')) {
-    closeEndlessBoard();
+    endlessFlow.closeBoard();
     return;
   }
   if (
@@ -2898,7 +2678,7 @@ function simulate(dt: number, now: number) {
       if (game.state === 'lost' && !settled) {
         if (game.endless) {
           settled = true;
-          renderEndlessResult();
+          endlessFlow.renderResult();
         } else if (abandonConfirm) finishRun();
         else {
           renderDeath();
