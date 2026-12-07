@@ -123,7 +123,7 @@ export function validateRunSnapshot(
     )
       return null;
     if (s.fatalHit !== undefined && s.fatalHit !== null) {
-      // 可选快照字段：旧快照缺省回退，保持 SAVE_SCHEMA 49 以继续恢复旧进行中局。
+      // 可选快照字段：旧快照缺省回退为 null/{}。
       if (
         typeof s.fatalHit !== 'object' ||
         typeof s.fatalHit.source !== 'string' ||

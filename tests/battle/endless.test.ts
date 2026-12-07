@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../../src/battle/game.ts';
 import {
+  adoptLegacyEndless,
   clearEndlessBest,
   ENDLESS,
   betterEndless,
@@ -38,6 +39,7 @@ import {
   treasure,
 } from '../../src/core/data.ts';
 import { freshSave, realmInfo, tribulationDue, type SaveData } from '../../src/core/progress.ts';
+import { exportSave, importSave } from '../../src/core/save-transfer.ts';
 import type { ActionShell } from '../../src/ui/action-controller.ts';
 
 function immortalSave(): SaveData {
@@ -201,23 +203,27 @@ test('起始轮次只在最佳达到第 2 轮以上时显示并记住选择', ()
   const selection = { weapons: [save.starter], passives: [] };
   withStorage(memoryStorage(), () => {
     assert.ok(!endlessLoadoutBody(save, selection).includes('起始轮次'));
-    writeEndlessBest({ round: 1, seconds: 9, bosses: 1, at: 1 });
+    writeEndlessBest(save, { round: 1, seconds: 9, bosses: 1, at: 1 });
     assert.ok(!endlessLoadoutBody(save, selection).includes('起始轮次'));
-    writeEndlessBest({ round: 5, seconds: 9, bosses: 2, at: 1 });
-    const body = endlessLoadoutBody(save, { ...selection, start: 1 });
+    writeEndlessBest(save, { round: 5, seconds: 9, bosses: 2, at: 1 });
+    save.endlessStart = 1;
+    const body = endlessLoadoutBody(save, selection);
     assert.ok(body.includes('起始轮次'));
     assert.ok(body.includes('从第 1 轮'));
     assert.ok(body.includes('从第 5 轮'));
     assert.match(body, /data-round="1"[^>]*aria-pressed="true"/);
-    const fromBest = endlessLoadoutBody(save, { ...selection, start: 5 });
+    save.endlessStart = 5;
+    const fromBest = endlessLoadoutBody(save, selection);
     assert.match(fromBest, /data-round="5"[^>]*aria-pressed="true"/);
   });
 });
 
 test('setEndlessStart 只接受第 1 轮或当前最佳轮次', () => {
+  const save = immortalSave();
   withStorage(memoryStorage(), () => {
-    writeEndlessBest({ round: 5, seconds: 9, bosses: 2, at: 1 });
+    writeEndlessBest(save, { round: 5, seconds: 9, bosses: 2, at: 1 });
     const shell = {
+      save,
       panel: 'endless',
       endlessStart: 1,
       rendered: 0,
@@ -240,7 +246,7 @@ test('配装面板在排行榜可用时提供劫海榜入口', () => {
   const save = immortalSave();
   const selection = { weapons: [save.starter], passives: [] };
   withStorage(memoryStorage(), () => {
-    writeEndlessBest({ round: 3, seconds: 120, bosses: 6, at: 1 });
+    writeEndlessBest(save, { round: 3, seconds: 120, bosses: 6, at: 1 });
     const body = endlessLoadoutBody(save, selection, true);
     assert.match(
       body,
@@ -273,7 +279,7 @@ test('本机最佳重置按钮、确认行与取消', () => {
   withStorage(memoryStorage(), () => {
     const empty = endlessLoadoutBody(save, selection);
     assert.ok(!empty.includes('endless-reset-best'));
-    writeEndlessBest({ round: 3, seconds: 120, bosses: 6, at: 1 });
+    writeEndlessBest(save, { round: 3, seconds: 120, bosses: 6, at: 1 });
     const body = endlessLoadoutBody(save, selection);
     assert.match(body, /data-action="endless-reset-best"[^>]*>重置</);
     const confirm = endlessLoadoutBody(save, selection, false, true);
@@ -290,14 +296,16 @@ test('重置清除本机最佳与配装起始轮次，保留法宝功法与上�
   const save = immortalSave();
   const selection = { weapons: [save.starter], passives: [] };
   withStorage(memoryStorage(), () => {
-    writeEndlessBest({ round: 3, seconds: 120, bosses: 6, at: 1 });
+    writeEndlessBest(save, { round: 3, seconds: 120, bosses: 6, at: 1 });
     writeEndlessLoadout({ weapons: [save.starter], passives: [], start: 3 });
     localStorage.setItem(
       'qinglan-endless-uploaded',
       JSON.stringify({ round: 3, seconds: 120, bosses: 6, at: 1, start: 1 }),
     );
     const uploaded = localStorage.getItem('qinglan-endless-uploaded');
+    save.endlessStart = 3;
     const shell = {
+      save,
       endlessStart: 3,
       endlessResetConfirm: true,
       renders: 0,
@@ -306,7 +314,8 @@ test('重置清除本机最佳与配装起始轮次，保留法宝功法与上�
       },
     } as unknown as ActionShell & { renders: number };
     resetEndlessBest(shell);
-    assert.equal(readEndlessBest(), null);
+    assert.equal(readEndlessBest(save), null);
+    assert.equal(save.endlessStart, 1);
     assert.equal(shell.endlessStart, 1);
     assert.equal(shell.endlessResetConfirm, false);
     assert.equal(shell.renders, 1);
@@ -324,10 +333,10 @@ test('重置后重新打出最佳，起始轮次再次出现', () => {
   const save = immortalSave();
   const selection = { weapons: [save.starter], passives: [] };
   withStorage(memoryStorage(), () => {
-    clearEndlessBest();
+    clearEndlessBest(save);
     assert.ok(!endlessLoadoutBody(save, selection).includes('起始轮次'));
-    writeEndlessBest({ round: 3, seconds: 120, bosses: 6, at: 1 });
-    const body = endlessLoadoutBody(save, { ...selection, start: 3 });
+    writeEndlessBest(save, { round: 3, seconds: 120, bosses: 6, at: 1 });
+    const body = endlessLoadoutBody(save, selection);
     assert.ok(body.includes('起始轮次'));
     assert.ok(body.includes('从第 3 轮'));
   });
@@ -337,10 +346,10 @@ test('轮回后本机最佳清空、起始轮次回到第 1 轮，配装法宝�
   const save = immortalSave();
   const selection = { weapons: [save.starter], passives: [] };
   withStorage(memoryStorage(), () => {
-    writeEndlessBest({ round: 6, seconds: 300, bosses: 12, at: 1, start: 4 });
+    writeEndlessBest(save, { round: 6, seconds: 300, bosses: 12, at: 1, start: 4 });
     writeEndlessLoadout({ weapons: [save.starter], passives: [], start: 6 });
-    resetEndlessForNewLife();
-    assert.equal(readEndlessBest(), null);
+    resetEndlessForNewLife(save);
+    assert.equal(readEndlessBest(save), null);
     assert.deepEqual(readEndlessLoadout(), {
       weapons: [save.starter],
       passives: [],
@@ -351,11 +360,24 @@ test('轮回后本机最佳清空、起始轮次回到第 1 轮，配装法宝�
 });
 
 test('存储不可用时清除本机最佳不抛出', () => {
+  const save = immortalSave();
   const storage = memoryStorage();
   storage.removeItem = () => {
     throw Error('storage blocked');
   };
-  withStorage(storage, () => assert.doesNotThrow(() => clearEndlessBest()));
+  withStorage(storage, () => assert.doesNotThrow(() => clearEndlessBest(save)));
+});
+
+test('本世最佳与起始轮次随存档导出导入，轮回新世重置', () => {
+  const save = immortalSave();
+  writeEndlessBest(save, { round: 5, seconds: 100, bosses: 9, at: 7, start: 4 });
+  save.endlessStart = 5;
+  const imported = importSave(exportSave(save, null));
+  assert.deepEqual(imported.save.endlessBest, save.endlessBest);
+  assert.equal(imported.save.endlessStart, 5);
+  const next = freshSave();
+  assert.equal(next.endlessBest, null);
+  assert.equal(next.endlessStart, 1);
 });
 
 test('beginEndless 在起始轮次非法时回退第 1 轮，合法时按最佳轮次开局', () => {
@@ -388,7 +410,8 @@ test('beginEndless 在起始轮次非法时回退第 1 轮，合法时按最佳�
     beginEndless(fallback);
     assert.equal(fallback.game?.endlessRound, 1);
     assert.equal(fallback.game?.endlessStart, 1);
-    writeEndlessBest({ round: 5, seconds: 9, bosses: 2, at: 1 });
+    writeEndlessBest(save, { round: 5, seconds: 9, bosses: 2, at: 1 });
+    save.endlessStart = 5;
     const fromBest = makeShell(5);
     beginEndless(fromBest);
     assert.equal(fromBest.game?.endlessRound, 5);
@@ -397,15 +420,13 @@ test('beginEndless 在起始轮次非法时回退第 1 轮，合法时按最佳�
 });
 
 test('成绩与配装记录保存起始轮次，旧记录缺省为 1', () => {
+  const save = immortalSave();
   const storage = memoryStorage();
   withStorage(storage, () => {
-    writeEndlessBest({ round: 7, seconds: 100, bosses: 20, at: 1, start: 5 });
-    assert.equal(readEndlessBest()?.start, 5);
-    storage.values.set(
-      ENDLESS.storageKey,
-      JSON.stringify({ round: 2, seconds: 10, bosses: 3, at: 1 }),
-    );
-    assert.equal(readEndlessBest()?.start, 1);
+    writeEndlessBest(save, { round: 7, seconds: 100, bosses: 20, at: 1, start: 5 });
+    assert.equal(readEndlessBest(save)?.start, 5);
+    writeEndlessBest(save, { round: 2, seconds: 10, bosses: 3, at: 1 });
+    assert.equal(readEndlessBest(save)?.start, 1);
     writeEndlessLoadout({ weapons: ['sword'], passives: [], start: 5 });
     assert.equal(readEndlessLoadout()?.start, 5);
     storage.values.set(
@@ -697,25 +718,31 @@ test('妖王死亡无掉落、不写纪事、不改轮转进度、永不判胜',
 });
 
 test('最佳成绩轮次优先、其次时间，存储异常不抛出', () => {
+  const save = immortalSave();
   const storage = memoryStorage();
   withStorage(storage, () => {
-    assert.equal(readEndlessBest(), null);
-    writeEndlessBest({ round: 2, seconds: 30, bosses: 5, at: 1 });
-    assert.deepEqual(readEndlessBest(), { round: 2, seconds: 30, bosses: 5, at: 1, start: 1 });
+    assert.equal(readEndlessBest(save), null);
+    writeEndlessBest(save, { round: 2, seconds: 30, bosses: 5, at: 1 });
+    assert.deepEqual(readEndlessBest(save), { round: 2, seconds: 30, bosses: 5, at: 1, start: 1 });
     assert.equal(
-      betterEndless({ round: 2, seconds: 31, bosses: 5, at: 2 }, readEndlessBest()),
+      betterEndless({ round: 2, seconds: 31, bosses: 5, at: 2 }, readEndlessBest(save)),
       true,
     );
     assert.equal(
-      betterEndless({ round: 2, seconds: 30, bosses: 5, at: 3 }, readEndlessBest()),
+      betterEndless({ round: 2, seconds: 30, bosses: 5, at: 3 }, readEndlessBest(save)),
       false,
     );
     assert.equal(
-      betterEndless({ round: 3, seconds: 1, bosses: 5, at: 4 }, readEndlessBest()),
+      betterEndless({ round: 3, seconds: 1, bosses: 5, at: 4 }, readEndlessBest(save)),
       true,
     );
-    storage.values.set(ENDLESS.storageKey, '{bad');
-    assert.equal(readEndlessBest(), null);
+    storage.values.set(
+      ENDLESS.storageKey,
+      JSON.stringify({ round: 4, seconds: 20, bosses: 6, at: 2 }),
+    );
+    const adopted = immortalSave();
+    adoptLegacyEndless(adopted);
+    assert.equal(readEndlessBest(adopted)?.round, 4);
   });
   withStorage(
     {
@@ -727,8 +754,11 @@ test('最佳成绩轮次优先、其次时间，存储异常不抛出', () => {
       },
     },
     () => {
-      assert.equal(readEndlessBest(), null);
-      assert.doesNotThrow(() => writeEndlessBest({ round: 1, seconds: 1, bosses: 1, at: 1 }));
+      const blockedSave = immortalSave();
+      assert.equal(readEndlessBest(blockedSave), null);
+      assert.doesNotThrow(() =>
+        writeEndlessBest(blockedSave, { round: 1, seconds: 1, bosses: 1, at: 1 }),
+      );
     },
   );
 });

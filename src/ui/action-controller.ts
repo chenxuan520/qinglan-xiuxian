@@ -33,6 +33,7 @@ import type {
   treasure,
 } from '../core/data.ts';
 import { changeAutoplayBuild } from '../battle/autoplay-build.ts';
+import { clearLegacyEndless } from '../battle/endless.ts';
 import { compactHud } from '../battle/compact-hud.ts';
 import { sectEntryMedicinePool } from '../town/mortal.ts';
 import { SECTS } from '../town/mortal-data.ts';
@@ -1473,6 +1474,7 @@ function applyImportedSave(shell: ActionShell, candidate: ImportCandidate) {
     if (!shell.saveLock) shell.toast('浏览器无法写入存档，当前进度未更改');
     return;
   }
+  clearLegacyEndless();
   Object.assign(shell.save, next);
   shell.pendingRun = run;
   if (run) run.save = shell.save;

@@ -123,6 +123,14 @@ export interface SaveData {
   factsTampered: boolean;
   bestKills: number;
   runs: number;
+  endlessBest: {
+    round: number;
+    seconds: number;
+    bosses: number;
+    at: number;
+    start?: number;
+  } | null;
+  endlessStart: number;
   training: { vitality: number; power: number; speed: number };
   retreatBonus: { vitality: number; power: number; speed: number };
   forge: Record<string, number>;
@@ -153,8 +161,25 @@ export interface SaveData {
 }
 export const SAVE_KEY = 'qinglan-immortal-v1';
 // 新增或改变存档字段时递增；页面读到更高版本只读不写，避免旧代码丢弃新字段。
-export const SAVE_SCHEMA = 49;
+export const SAVE_SCHEMA = 50;
 export type SaveReadStatus = 'empty' | 'ok' | 'newer' | 'unreadable';
+function validEndlessBest(value: unknown): value is NonNullable<SaveData['endlessBest']> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const r = value as Record<string, unknown>;
+  const number = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  return (
+    Number.isSafeInteger(r.round) &&
+    (r.round as number) >= 1 &&
+    number(r.seconds) &&
+    Number.isSafeInteger(r.bosses) &&
+    (r.bosses as number) >= 0 &&
+    number(r.at) &&
+    (r.start === undefined ||
+      (Number.isSafeInteger(r.start) &&
+        (r.start as number) >= 1 &&
+        (r.start as number) <= (r.round as number)))
+  );
+}
 function initialStarter(
   elements: ElementId[],
   path: CultivationPath,
@@ -228,6 +253,8 @@ export function freshSave(
     factsTampered: false,
     bestKills: 0,
     runs: 0,
+    endlessBest: null,
+    endlessStart: 1,
     training: { vitality: 0, power: 0, speed: 0 },
     retreatBonus: { vitality: 0, power: 0, speed: 0 },
     forge: {},
@@ -516,7 +543,7 @@ export function readSave(
     if (typeof s.nextTribulationAge === 'number' && Number.isFinite(s.nextTribulationAge))
       base.nextTribulationAge = Math.max(0, s.nextTribulationAge);
     // 48 版极限档的原历练只缺可选的连招字段，仍由续局校验确认可恢复。
-    const keepTribulationReturn = !upgrading || (s.schema === 48 && isExtremeLife(base));
+    const keepTribulationReturn = !upgrading || ((s.schema ?? 0) >= 48 && isExtremeLife(base));
     base.tribulationReturn = keepTribulationReturn ? (s.tribulationReturn ?? null) : null;
     base.spiritRoot = SPIRIT_ROOTS.find((root) => root.id === s.spiritRoot)?.id ?? 'heaven';
     base.rootElements = rootElementsFor(base.spiritRoot, s.rootElements, random);
@@ -541,6 +568,12 @@ export function readSave(
       : [];
     if (base.completed.includes(FINAL_TRIAL_STAGE - 1)) base.unlocked = FINAL_TRIAL_STAGE;
     base.bestiary = restoreBestiarySeen(s.bestiary, base.completed);
+    if (validEndlessBest(s.endlessBest))
+      base.endlessBest = { ...s.endlessBest, start: s.endlessBest.start ?? 1 };
+    base.endlessStart =
+      base.endlessBest && base.endlessBest.round >= 2 && s.endlessStart === base.endlessBest.round
+        ? base.endlessBest.round
+        : 1;
     base.factsSeal = validFactsSeal(s.factsSeal) ? { ...s.factsSeal } : null;
     base.factsTampered = s.factsTampered === true;
     for (const key of ['vitality', 'power', 'speed'] as const) {

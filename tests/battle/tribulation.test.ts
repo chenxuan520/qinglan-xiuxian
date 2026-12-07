@@ -223,27 +223,29 @@ test('独立天劫只有一个首领，原搭配保留，无额外小怪、计�
   assert.throws(() => importSave(exportSave({ ...save, tribulationReturn: { bad: true } }, g)));
 });
 
-test('48 版极限档在渡劫中升级后，可从本地和导入恢复被暂停的原历练', () => {
-  const save = immortal();
-  save.schema = 48;
-  save.lifeMode = 'extreme';
-  const source = new Game(save, 6, 0);
-  source.player.hp -= 30;
-  source.pause();
-  save.tribulationReturn = source.snapshot();
-  const trial = Game.createTribulation(save, source);
-  const local = parseSave(JSON.stringify(save));
-  const imported = importSave(exportSave(save, trial));
-  for (const [migrated, resumedTrial] of [
-    [local, restoreSavedRun(local, trial.snapshot())],
-    [imported.save, imported.run],
-  ] as const) {
-    assert.equal(resumedTrial?.tribulation, 1);
-    assert.ok(completeTribulation(migrated, 1));
-    const restored = Game.restore(migrated, migrated.tribulationReturn);
-    assert.equal(restored?.stage, 6);
-    assert.equal(restored?.state, 'paused');
-    assert.equal(restored.player.maxHp - restored.player.hp, 30);
+test('48/49 版极限档在渡劫中升级后，可从本地和导入恢复被暂停的原历练', () => {
+  for (const schema of [48, 49]) {
+    const save = immortal();
+    save.schema = schema;
+    save.lifeMode = 'extreme';
+    const source = new Game(save, 6, 0);
+    source.player.hp -= 30;
+    source.pause();
+    save.tribulationReturn = source.snapshot();
+    const trial = Game.createTribulation(save, source);
+    const local = parseSave(JSON.stringify(save));
+    const imported = importSave(exportSave(save, trial));
+    for (const [migrated, resumedTrial] of [
+      [local, restoreSavedRun(local, trial.snapshot())],
+      [imported.save, imported.run],
+    ] as const) {
+      assert.equal(resumedTrial?.tribulation, 1);
+      assert.ok(completeTribulation(migrated, 1));
+      const restored = Game.restore(migrated, migrated.tribulationReturn);
+      assert.equal(restored?.stage, 6);
+      assert.equal(restored?.state, 'paused');
+      assert.equal(restored.player.maxHp - restored.player.hp, 30);
+    }
   }
 });
 

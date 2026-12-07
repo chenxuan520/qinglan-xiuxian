@@ -61,8 +61,7 @@ function startRound(value: unknown): number {
   return typeof value === 'number' && Number.isInteger(value) && value >= 1 ? value : 1;
 }
 
-/** 读取本机最佳（失败时返回 null，不抛出） */
-export function readEndlessBest(): EndlessRecord | null {
+function readLegacyEndlessBest(): EndlessRecord | null {
   try {
     const raw = storage()?.getItem(ENDLESS.storageKey);
     if (!raw) return null;
@@ -71,14 +70,56 @@ export function readEndlessBest(): EndlessRecord | null {
     const record = value as Record<string, unknown>;
     const number = (v: unknown) =>
       typeof v === 'number' && Number.isFinite(v) && v >= 0 ? v : null;
-    const round = number(record.round),
+    const round =
+        Number.isSafeInteger(record.round) && Number(record.round) >= 1
+          ? Number(record.round)
+          : null,
       seconds = number(record.seconds),
-      bosses = number(record.bosses),
+      bosses =
+        Number.isSafeInteger(record.bosses) && Number(record.bosses) >= 0
+          ? Number(record.bosses)
+          : null,
       at = number(record.at);
     if (round === null || seconds === null || bosses === null || at === null) return null;
-    return { round, seconds, bosses, at, start: startRound(record.start) };
+    const start =
+      Number.isSafeInteger(record.start) &&
+      Number(record.start) >= 1 &&
+      Number(record.start) <= round
+        ? Number(record.start)
+        : 1;
+    return { round, seconds, bosses, at, start };
   } catch {
     return null;
+  }
+}
+
+/** 把旧版本机最佳并入当前存档；轮回时由 resetEndlessForNewLife 清除旧键。 */
+export function adoptLegacyEndless(save: SaveData): boolean {
+  if (save.endlessBest) return false;
+  const legacy = readLegacyEndlessBest();
+  if (!legacy) return false;
+  save.endlessBest = { ...legacy };
+  const stored = readEndlessLoadout();
+  save.endlessStart =
+    legacy.round >= 2 && stored?.start === legacy.round
+      ? legacy.round
+      : legacy.round >= 2 && legacy.start === legacy.round
+        ? legacy.round
+        : 1;
+  return true;
+}
+
+/** 读取本世最佳；随存档导出，轮回后由新世存档清空。 */
+export function readEndlessBest(save: SaveData): EndlessRecord | null {
+  return save.endlessBest ? { ...save.endlessBest } : null;
+}
+
+/** 只清除旧版本机最佳，不动当前存档字段；导入另一世存档后使用。 */
+export function clearLegacyEndless(): void {
+  try {
+    storage()?.removeItem(ENDLESS.storageKey);
+  } catch {
+    // 存储不可用时视为无记录
   }
 }
 
@@ -89,16 +130,19 @@ export function betterEndless(a: EndlessRecord, b: EndlessRecord | null): boolea
   return a.seconds > b.seconds;
 }
 
-export function writeEndlessBest(record: EndlessRecord): void {
-  try {
-    storage()?.setItem(ENDLESS.storageKey, JSON.stringify(record));
-  } catch {
-    // 本机存档不可用时只是不显示最佳，不影响试剑。
-  }
+export function writeEndlessBest(save: SaveData, record: EndlessRecord): void {
+  const round = Math.max(1, Math.floor(record.round) || 1);
+  save.endlessBest = {
+    ...record,
+    round,
+    start: Math.min(round, startRound(record.start)),
+  };
 }
 
-/** 清除本机最佳（全部 try/catch，失败不抛出） */
-export function clearEndlessBest(): void {
+/** 清除本世最佳并把起始轮次收回第 1 轮。 */
+export function clearEndlessBest(save: SaveData): void {
+  save.endlessBest = null;
+  save.endlessStart = 1;
   try {
     storage()?.removeItem(ENDLESS.storageKey);
   } catch {
@@ -135,9 +179,13 @@ export function writeEndlessLoadout(loadout: EndlessLoadout): void {
   }
 }
 
-/** 轮回后本世最佳重新累计：清空最佳并把记住的起始轮次收回第 1 轮；配装法宝与功法保留。 */
-export function resetEndlessForNewLife(): void {
-  clearEndlessBest();
+/** 轮回后本世最佳重新累计：清空旧版本机最佳并把记住的起始轮次收回第 1 轮；配装法宝与功法保留。 */
+export function resetEndlessForNewLife(save?: SaveData): void {
+  if (save) {
+    save.endlessBest = null;
+    save.endlessStart = 1;
+  }
+  clearLegacyEndless();
   const stored = readEndlessLoadout();
   if (stored) writeEndlessLoadout({ ...stored, start: 1 });
 }

@@ -113,6 +113,8 @@ test('签名只增加两个存档字段，无关字段不影响摘要，下一�
     'completed',
     'cultivation',
     'curios',
+    'endlessBest',
+    'endlessStart',
     'forge',
     'hometownSeen',
     'iron',

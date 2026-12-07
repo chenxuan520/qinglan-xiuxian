@@ -352,7 +352,7 @@ test('实际导入较早低阶存档后只剔除越界的旧回复，合法聊�
     renderPrologue() {},
     toast() {},
   };
-  const context = createContext({ minimumDifficulty });
+  const context = createContext({ minimumDifficulty, clearLegacyEndless: () => {} });
   new Script(
     extract('../../src/ui/action-controller.ts', 'applyImportedSave') +
       '\n' +

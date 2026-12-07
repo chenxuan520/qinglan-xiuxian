@@ -151,6 +151,7 @@ import {
 } from './core/progress.ts';
 import { Game } from './battle/game.ts';
 import {
+  adoptLegacyEndless,
   betterEndless,
   readEndlessBest,
   resetEndlessForNewLife,
@@ -271,6 +272,7 @@ let lastSaveText = raw;
 const save = saveRead.status === 'unreadable' ? parseSave(null) : saveRead.save;
 // 每次进入先静音，保留音量，只有明确开启声音后才播放。
 save.sound = false;
+if (saveRead.status === 'ok' && !saveLock) adoptLegacyEndless(save);
 const telemetry = createTelemetry({
   origin: location.origin,
   endpoint: `${NPC_AI_BASE}${TELEMETRY_SETTINGS.path}`,
@@ -1513,9 +1515,12 @@ function renderEndlessResult(replay = false) {
     endlessUploadState = null;
   }
   const seq = endlessResultSeq;
-  const best = readEndlessBest();
+  const best = readEndlessBest(save);
   const isNew = betterEndless(record, best);
-  if (isNew) writeEndlessBest(record);
+  if (isNew) {
+    writeEndlessBest(save, record);
+    persist();
+  }
   const shown = isNew || !best ? record : best;
   const started = (shown.start ?? 1) > 1 ? ` · 自第 ${shown.start} 轮起` : '';
   const board = rankingEnabled();
@@ -1897,7 +1902,7 @@ function resetLifetime(
     if (!saveLock) toast('轮回尚未保存，旧世进度保留，请重试');
     return false;
   }
-  resetEndlessForNewLife();
+  resetEndlessForNewLife(next);
   if (rerolling) retargetPendingFirstTour(save.medicine.recipeSeed, next.medicine.recipeSeed);
   Object.assign(save, next);
   shownHumanLetters.clear();

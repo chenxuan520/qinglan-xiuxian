@@ -1200,7 +1200,7 @@ export function endlessLoadoutBody(
       return `<button class="collection-card ${selected ? 'selected' : ''}" data-action="endless-passive" data-id="${id}" style="--item-color:${p.color}" aria-pressed="${selected}" ${disabled ? 'disabled' : ''}>${icon(id, p.color)}<div><strong>${p.name}</strong><small>${pathInfo(p.school).name}</small></div></button>`;
     })
     .join('');
-  const best = readEndlessBest();
+  const best = readEndlessBest(save);
   const bestText = best
     ? `本机最佳 · 第 ${best.round} 轮 · ${formatTime(best.seconds)} · ${best.bosses} 位妖王${best.start && best.start > 1 ? ` · 自第 ${best.start} 轮起` : ''}`
     : '';
@@ -1211,7 +1211,7 @@ export function endlessLoadoutBody(
         ? `<p class="panel-note">${bestText} <button class="text-link endless-reset-link" data-action="endless-reset-best">重置</button></p>`
         : '';
   const bestLine = bestNote;
-  const start = best && best.round >= 2 && selection.start === best.round ? best.round : 1;
+  const start = best && best.round >= 2 && save.endlessStart === best.round ? best.round : 1;
   const startChoice =
     best && best.round >= 2
       ? `<h3 class="guide-subheading">起始轮次</h3><div class="choice-row"><button class="secondary-button ${start === 1 ? 'selected' : ''}" data-action="endless-start-round" data-round="1" data-id="1" aria-pressed="${start === 1}">从第 1 轮</button><button class="secondary-button ${start === best.round ? 'selected' : ''}" data-action="endless-start-round" data-round="${best.round}" data-id="${best.round}" aria-pressed="${start === best.round}">从第 ${best.round} 轮</button></div>`
@@ -1219,7 +1219,7 @@ export function endlessLoadoutBody(
   const boardButton = showBoard
     ? '<button class="secondary-button" data-action="endless-board">劫海榜</button>'
     : '';
-  return `<p class="panel-note">成仙之后的练兵场。自选已得法宝与功法，满级入阵，只与妖王相搏，看能撑到第几轮。不计年岁，不得修为，不改此世分毫。</p><h3 class="guide-subheading">法宝 ${chosenWeapons.length} / 6</h3><div class="collection-grid endless-grid">${weaponCards || '<p class="panel-note">本世尚未收藏可用法宝。</p>'}</div><h3 class="guide-subheading">功法 ${totalPassives} / ${MAX_PASSIVES}</h3><div class="collection-grid endless-grid">${memberCard}${passiveCards}</div>${bestLine}${startChoice}<div class="result-actions">${boardButton}<button class="primary-button" data-action="endless-start" ${chosenWeapons.length ? '' : 'disabled'}>入阵</button></div>`;
+  return `<p class="panel-note">成仙之后的练兵场。自选已得法宝与功法，满级入阵，只与妖王相搏，看能撑到第几轮。不计年岁，不得修为，不改本世修行进度与资源。</p><h3 class="guide-subheading">法宝 ${chosenWeapons.length} / 6</h3><div class="collection-grid endless-grid">${weaponCards || '<p class="panel-note">本世尚未收藏可用法宝。</p>'}</div><h3 class="guide-subheading">功法 ${totalPassives} / ${MAX_PASSIVES}</h3><div class="collection-grid endless-grid">${memberCard}${passiveCards}</div>${bestLine}${startChoice}<div class="result-actions">${boardButton}<button class="primary-button" data-action="endless-start" ${chosenWeapons.length ? '' : 'disabled'}>入阵</button></div>`;
 }
 
 function renderEndlessLoadout(shell: ActionShell) {
@@ -1228,7 +1228,6 @@ function renderEndlessLoadout(shell: ActionShell) {
     {
       weapons: shell.endlessWeapons,
       passives: shell.endlessPassives,
-      start: shell.endlessStart,
     },
     shell.rankingEnabled?.() ?? false,
     shell.endlessResetConfirm,
@@ -1246,19 +1245,32 @@ function renderEndlessKeepingGridScroll(shell: ActionShell) {
   });
 }
 
+function persistEndlessMeta(shell: ActionShell): boolean {
+  try {
+    shell.writeSave?.(shell.save, null);
+    return true;
+  } catch {
+    // 写档失败时内存里的选择仍可随本次导出带上；stale 时不要继续覆盖 save-lock 面板。
+    return !shell.saveLock;
+  }
+}
+
 export function setEndlessStart(shell: ActionShell, round: number) {
   if (shell.panel !== 'endless') return;
-  const best = readEndlessBest();
+  const best = readEndlessBest(shell.save);
   if (round !== 1 && (!best || best.round < 2 || round !== best.round)) return;
   shell.endlessStart = round;
+  shell.save.endlessStart = round;
+  persistEndlessMeta(shell);
   renderEndlessKeepingGridScroll(shell);
 }
 
-/** 清除本机最佳，并把记住的配装起始轮次收回第 1 轮；法宝与功法选择保留。 */
+/** 清除本世最佳，并把起始轮次收回第 1 轮；法宝与功法选择保留。 */
 export function resetEndlessBest(shell: ActionShell) {
-  clearEndlessBest();
+  clearEndlessBest(shell.save);
   shell.endlessStart = 1;
   shell.endlessResetConfirm = false;
+  persistEndlessMeta(shell);
   const stored = readEndlessLoadout();
   if (stored) writeEndlessLoadout({ ...stored, start: 1 });
   shell.renderPanel();
@@ -1290,8 +1302,9 @@ export function openEndlessPanel(shell: ActionShell) {
   shell.endlessPassives = (stored?.passives ?? [])
     .filter((id) => passivePool.includes(id) && id !== member)
     .slice(0, Math.max(0, MAX_PASSIVES - (member ? 1 : 0)));
-  const best = readEndlessBest();
-  shell.endlessStart = best && best.round >= 2 && stored?.start === best.round ? best.round : 1;
+  const best = readEndlessBest(shell.save);
+  shell.endlessStart =
+    best && best.round >= 2 && shell.save.endlessStart === best.round ? best.round : 1;
   shell.endlessResetConfirm = false;
   shell.panel = 'endless';
   shell.renderPanel();
@@ -1321,6 +1334,8 @@ export function toggleEndlessPassive(shell: ActionShell, id: string) {
 function enterEndless(shell: ActionShell, loadout: EndlessLoadout) {
   if (!shell.ensureScene(6, () => enterEndless(shell, loadout), null, false, true, true)) return;
   writeEndlessLoadout(loadout);
+  shell.save.endlessStart = loadout.start ?? 1;
+  if (!persistEndlessMeta(shell)) return;
   shell.game = shell.Game.createEndless(shell.save, loadout);
   shell.settled = false;
   shell.rewards = null;
@@ -1346,13 +1361,10 @@ export function beginEndless(shell: ActionShell) {
   const weaponPool = endlessWeaponPool(shell.save, path);
   const passivePool = endlessPassivePool(path);
   const member = shell.save.mortal.member?.id;
-  const best = readEndlessBest();
-  const start =
-    shell.endlessStart === 1
-      ? 1
-      : best && best.round >= 2 && shell.endlessStart === best.round
-        ? best.round
-        : 1;
+  const best = readEndlessBest(shell.save);
+  const start = best && best.round >= 2 && shell.save.endlessStart === best.round ? best.round : 1;
+  shell.endlessStart = start;
+  shell.save.endlessStart = start;
   const loadout: EndlessLoadout = {
     weapons: shell.endlessWeapons.filter((id) => weaponPool.includes(id)).slice(0, 6),
     passives: shell.endlessPassives
