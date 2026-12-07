@@ -1049,8 +1049,10 @@ export class Game {
       const blocked = this.#blockComboDamage(damage);
       if (!blocked) p.hp = Math.max(0, p.hp - damage);
       this.#preserveAltarLife();
-      if (!blocked)
-        this.#recordDamageTaken('持续 · 灼烧余烬', Math.max(0, before - Math.max(0, p.hp)));
+      if (!blocked) {
+        const lost = Math.max(0, before - Math.max(0, p.hp));
+        this.#recordDamageTaken('持续 · 灼烧余烬', lost, damage);
+      }
       if (p.hp === 0) {
         this.state = 'lost';
         this.clearSovereignSkills();
@@ -4313,10 +4315,11 @@ export class Game {
     else if (effect === 5) this.enemyBind();
     // 1 灼烧、3 蚀体经由 hurtPlayer 的 burn / poison 参数施加
   }
-  #recordDamageTaken(source: string, amount: number) {
+  // amount 记实际扣血，用于累计承伤；fatalDamage 记这一击护甲后的真实伤害，用于致命回顾。
+  #recordDamageTaken(source: string, amount: number, fatalDamage = amount) {
     if (amount <= 0) return;
     this.damageTaken[source] = (this.damageTaken[source] || 0) + amount;
-    if (this.player.hp <= 0) this.fatalHit = { source, damage: amount };
+    if (this.player.hp <= 0) this.fatalHit = { source, damage: fatalDamage };
   }
   hurtPlayer(damage: number, burn = false, poison = false, source = '未知伤害') {
     if (this.player.invincible > 0 || this.state !== 'playing') return;
@@ -4327,7 +4330,7 @@ export class Game {
     const before = this.player.hp;
     this.player.hp -= total;
     this.#preserveAltarLife();
-    this.#recordDamageTaken(source, Math.max(0, before - Math.max(0, this.player.hp)));
+    this.#recordDamageTaken(source, Math.max(0, before - Math.max(0, this.player.hp)), total);
     if (this.player.hp <= 0) this.clearSovereignSkills();
     this.player.invincible = 0.8;
     if (poison && total > 0) this.enemyCorrode();

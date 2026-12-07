@@ -23,9 +23,9 @@ function game() {
 
 test('诛仙一剑致命时记录来源与实际掉血', () => {
   const g = game();
-  g.player.hp = 5;
+  g.player.hp = 15;
   const boss = g.spawnEnemy(10, false, true, { x: 100, y: 0 }, 6);
-  const shot = g.hostileShot(boss, 1, 0, 0, 1e9);
+  const shot = g.hostileShot(boss, 1, 0, 0, 18000);
   Object.assign(shot, {
     origin: { x: -10, y: 0 },
     age: 10 / 1500,
@@ -35,7 +35,8 @@ test('诛仙一剑致命时记录来源与实际掉血', () => {
   assert.ok(g.player.hp <= 0);
   assert.ok(g.fatalHit);
   assert.match(g.fatalHit!.source, /诛仙一剑/);
-  assert.equal(g.fatalHit!.damage, 5);
+  assert.equal(g.fatalHit!.damage, 18000 * g.stats.armor);
+  assert.equal(g.damageTaken[g.fatalHit!.source], 15);
 });
 
 test('地面毒瘴致命时记录区域来源', () => {
@@ -46,7 +47,7 @@ test('地面毒瘴致命时记录区域来源', () => {
     radius: 40,
     life: 1,
     maxLife: 1,
-    damage: 1e9,
+    damage: 18000,
     tick: 0,
     color: '#fff',
     kind: 'enemy-miasma',
@@ -56,16 +57,18 @@ test('地面毒瘴致命时记录区域来源', () => {
   g.update(0.1);
   assert.ok(g.fatalHit);
   assert.equal(g.fatalHit!.source, '区域 · 毒瘴');
-  assert.ok(g.fatalHit!.damage > 0 && g.fatalHit!.damage < 10);
+  assert.equal(g.fatalHit!.damage, 18000 * (g.medicine.poison ?? 1) * g.stats.armor);
+  assert.ok(g.damageTaken['区域 · 毒瘴'] < 10);
 });
 
 test('灼烧持续伤害归零时记录灼烧来源', () => {
   const g = game();
-  g.burning = { life: 0.1, damage: 1e9 };
-  g.update(0.1);
+  g.burning = { life: 0.05, damage: 18000 };
+  g.update(0.05);
   assert.ok(g.fatalHit);
   assert.equal(g.fatalHit!.source, '持续 · 灼烧余烬');
-  assert.ok(g.fatalHit!.damage > 0 && g.fatalHit!.damage < 10);
+  assert.equal(g.fatalHit!.damage, 18000);
+  assert.ok(g.damageTaken['持续 · 灼烧余烬'] < 10);
 });
 
 test('借命保住 1 血时不记致命一击但计入承伤，复活清空致命来源并保留承伤', () => {
@@ -98,7 +101,8 @@ test('借命保住 1 血时不记致命一击但计入承伤，复活清空致�
   g.hurtPlayer(1e9, false, false, '致命测试');
   const taken = { ...g.damageTaken };
   assert.ok(g.fatalHit);
-  assert.equal(g.fatalHit!.damage, 1);
+  assert.equal(g.fatalHit!.damage, 1e9 * g.stats.armor);
+  assert.equal(g.damageTaken['致命测试'], 1);
   g.state = 'lost';
   assert.equal(g.revive(), true);
   assert.equal(g.fatalHit, null);
