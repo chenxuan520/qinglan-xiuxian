@@ -68,38 +68,22 @@ test('常亮跟随自动战斗，升级选择不中断，暂停、结算、锁�
 });
 
 test('主循环真实常亮调用不以细指针或缺少页面焦点拒绝前台自动历练', async () => {
-  const source = readFileSync(new URL('../../src/main.ts', import.meta.url), 'utf8');
-  const body = source.match(/function syncScreenAwake\(\) \{([\s\S]*?)\n\}/)?.[1];
+  const source = readFileSync(new URL('../../src/battle/runtime-loop.ts', import.meta.url), 'utf8');
+  const body = source.match(/function syncScreenAwake\(\) \{([\s\S]*?)\n  \}/)?.[1];
   assert.ok(body);
   // 执行真正调用处，避免只验证状态helper而漏掉调用者重新加设备/焦点门槛。
-  const sync = new Function(
-    'screenAwake',
-    'autoplayScreenAwake',
-    'save',
-    'game',
-    'saveLock',
-    'settled',
-    'document',
-    'matchMedia',
-    'coarsePointer',
-    body,
-  );
+  const sync = new Function('screenAwake', 'autoplayScreenAwake', 'deps', body);
   for (const lifeMode of ['normal', 'extreme']) {
     const e = environment();
     const save = { autoplay: true, lifeMode };
     const game = { state: 'playing' };
     const call = () =>
-      sync(
-        e.awake,
-        autoplayScreenAwake,
+      sync(e.awake, autoplayScreenAwake, {
         save,
-        game,
-        null,
-        false,
-        { hasFocus: () => false },
-        () => ({ matches: false }),
-        { matches: false },
-      );
+        game: () => game,
+        saveLock: () => null,
+        settled: () => false,
+      });
     call();
     await flush();
     assert.equal(e.calls(), 1);

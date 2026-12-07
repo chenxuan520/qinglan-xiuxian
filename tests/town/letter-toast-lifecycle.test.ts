@@ -3,18 +3,21 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { createContext, Script } from 'node:vm';
+import { loopDeps } from '../helpers/runtime-loop-deps.ts';
 import { freshSave, lifespanInfo, tribulationDue } from '../../src/core/progress.ts';
 import { LETTER_REMINDER_TEXT, LetterReminder } from '../../src/town/letter-reminder.ts';
 
 const main = readFileSync(new URL('../../src/main.ts', import.meta.url), 'utf8');
+const loop = readFileSync(new URL('../../src/battle/runtime-loop.ts', import.meta.url), 'utf8');
 const script = new Script(
   stripTypeScriptTypes(
-    ['toast', 'showLetterReminder', 'hideLetterReminder', 'panelFrame', 'frame']
+    ['toast', 'showLetterReminder', 'hideLetterReminder', 'panelFrame']
       .map((name) => {
         const source = main.match(new RegExp(`^function ${name}\\([^]*?^\\}`, 'm'));
         assert.ok(source, name);
         return source[0];
       })
+      .concat(loop.match(new RegExp(`^\\s*function frame\\([^]*?\\n {2}\\}`, 'm'))![0])
       .join('\n'),
   ),
 );
@@ -88,6 +91,7 @@ function harness() {
     tickMortal() {},
     tick() {},
   });
+  context.deps = loopDeps(context);
   script.runInContext(context);
   context.letterReminder.queue();
   context.frame(1);

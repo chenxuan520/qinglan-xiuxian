@@ -14,7 +14,7 @@ import { startsWithPrologue } from '../../src/battle/new-player-load.ts';
 
 const source = readFileSync(new URL('../../src/main.ts', import.meta.url), 'utf8');
 const begin = source.indexOf('syncMortalSave(true);\ninitOffline();');
-const end = source.indexOf('requestAnimationFrame(frame);', begin);
+const end = source.indexOf('requestAnimationFrame(runtimeLoop.frame);', begin);
 assert.ok(begin >= 0 && end > begin);
 const startup = new Script(stripTypeScriptTypes(source.slice(begin, end)));
 

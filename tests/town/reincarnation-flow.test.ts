@@ -108,6 +108,17 @@ function harness(save: SaveData) {
   const rootLayout = { innerHTML: '' };
   let rolls = 0;
   const firstTourValues = new Map<string, string>();
+  const runtimeLoop = {
+    previousState: '',
+    aiChoiceTime: 0,
+    lastFrame: 0,
+    nextAiMove: 0,
+    canvasDirty: true,
+    lastBackgroundSave: 0,
+    refreshHudMode: noop,
+    frame: noop,
+    tick: noop,
+  };
   const context = createContext({
     ...notificationLeaves(),
     battleHud: { reset: noop },
@@ -178,6 +189,7 @@ function harness(save: SaveData) {
     openingChoice,
     inheritanceChoice,
     rootFrame,
+    runtimeLoop,
     rootLayout,
     document: { body: element },
     ui: { innerHTML: '', inert: false, querySelector: () => element },

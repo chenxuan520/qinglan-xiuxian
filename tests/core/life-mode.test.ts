@@ -474,45 +474,55 @@ test('普通和极限自动历练切后台均继续，手动暂停，主动暂�
             handlers.set(name, handler);
           },
         };
-        code.runInContext(
-          createContext({
-            save,
-            game,
-            document,
-            settled: false,
-            inMortalWorld: false,
-            lastMortalTick: 0,
-            lastBackgroundSave: 0,
-            performance: { now: () => 6000 },
-            window: {
-              addEventListener(name: string, handler: () => void) {
-                handlers.set(name, handler);
-              },
+        const context: any = {
+          save,
+          game,
+          document,
+          settled: false,
+          inMortalWorld: false,
+          lastMortalTick: 0,
+          lastBackgroundSave: 0,
+          performance: { now: () => 6000 },
+          window: {
+            addEventListener(name: string, handler: () => void) {
+              handlers.set(name, handler);
             },
-            Worker: class {
-              constructor() {
-                clock = this;
-              }
-            },
-            URL,
-            frameRate: { sample() {} },
-            renderer: { restore() {} },
-            clearInput() {},
-            isExtremeLife: (s: typeof save) => s.lifeMode === 'extreme',
-            handleAction(action: string) {
-              assert.equal(action, 'pause');
-              pauses++;
-              game.pause();
-            },
-            persist() {
-              writes++;
-            },
-            tick() {
-              ticks++;
-              game.update(0.1);
-            },
-          }),
-        );
+          },
+          Worker: class {
+            constructor() {
+              clock = this;
+            }
+          },
+          URL,
+          frameRate: { sample() {} },
+          renderer: { restore() {} },
+          clearInput() {},
+          isExtremeLife: (s: typeof save) => s.lifeMode === 'extreme',
+          handleAction(action: string) {
+            assert.equal(action, 'pause');
+            pauses++;
+            game.pause();
+          },
+          persist() {
+            writes++;
+          },
+          tick() {
+            ticks++;
+            game.update(0.1);
+          },
+        };
+        context.runtimeLoop = {
+          get lastBackgroundSave() {
+            return context.lastBackgroundSave;
+          },
+          set lastBackgroundSave(next: number) {
+            context.lastBackgroundSave = next;
+          },
+          tick(now: number, draw: boolean) {
+            context.tick(now, draw);
+          },
+        };
+        code.runInContext(createContext(context));
         handlers.get('blur')!();
         handlers.get('visibilitychange')!();
         assert.equal(

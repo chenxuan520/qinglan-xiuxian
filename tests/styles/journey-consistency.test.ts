@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { loopDeps } from '../helpers/runtime-loop-deps.ts';
 import { stripTypeScriptTypes } from 'node:module';
 import { createContext, Script } from 'node:vm';
 import ts from 'typescript';
@@ -44,6 +45,13 @@ function extract(file: string, name: string) {
   const node = source.statements.find((n) => ts.isFunctionDeclaration(n) && n.name?.text === name);
   assert.ok(node, name);
   return stripTypeScriptTypes(node.getText(source), { mode: 'transform' });
+}
+
+function loopExtract(name: string) {
+  const text = readFileSync(new URL('../../src/battle/runtime-loop.ts', import.meta.url), 'utf8');
+  const match = text.match(new RegExp(`^\\s*function ${name}\\([^]*?\\n {2}\\}`, 'm'));
+  assert.ok(match, name);
+  return stripTypeScriptTypes(match[0], { mode: 'transform' });
 }
 function fixture() {
   const save = freshSave('heaven', ['metal'], 'orthodox', () => 0.5);
@@ -156,10 +164,11 @@ function endingHarness(blocked = false) {
     },
   };
   createContext(context);
+  context.deps = loopDeps(context);
   new Script(
     extract('../../src/main.ts', 'beginJourneyFarewell') +
       '\n' +
-      extract('../../src/main.ts', 'simulate') +
+      loopExtract('simulate') +
       '\n' +
       extract('../../src/main.ts', 'finishRun'),
   ).runInContext(context);

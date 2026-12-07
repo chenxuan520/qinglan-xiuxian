@@ -5,18 +5,29 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { createContext, runInContext } from 'node:vm';
+import { loopDeps } from '../helpers/runtime-loop-deps.ts';
 import { freshSave, settleRun, realmInfo, tribulationDue } from '../../src/core/progress.ts';
 import { Game } from '../../src/battle/game.ts';
 import { STAGES, FINAL_TRIAL_STAGE } from '../../src/core/data.ts';
 import { dispatchAction } from '../../src/ui/action-controller.ts';
 const source = readFileSync(new URL('../../src/main.ts', import.meta.url), 'utf8');
+const loopSource = readFileSync(
+  new URL('../../src/battle/runtime-loop.ts', import.meta.url),
+  'utf8',
+);
+function loopExtract(name: string) {
+  const match = loopSource.match(new RegExp(`^\\s*function ${name}\\([^]*?\\n {2}\\}`, 'm'));
+  assert.ok(match, name);
+  return match[0];
+}
 const code = stripTypeScriptTypes(
-  ['finishRun', 'persist', 'simulate']
+  ['finishRun', 'persist']
     .map((name) => {
       const match = source.match(new RegExp(`^function ${name}\\([^]*?^\\}`, 'm'));
       assert.ok(match);
       return match[0];
     })
+    .concat(loopExtract('simulate'))
     .join('\n'),
 );
 
@@ -83,6 +94,7 @@ test('结算保存失败保留原奖励，禁止won坏快照与旁路交互；�
       clearInput: () => {},
     };
     createContext(c);
+    c.deps = loopDeps(c);
     runInContext(code, c);
     if (outcome === 'won') {
       runInContext('persist()', c);

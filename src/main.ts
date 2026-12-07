@@ -12,7 +12,7 @@ import { ironMarketContent } from './market/iron-market-ui.ts';
 import { MedicinePanel } from './items/medicine-panel.ts';
 import { cultivationPanel } from './content/cultivation-ui.ts';
 import { BattleHud } from './battle/battle-hud.ts';
-import { COMPACT_HUD_QUERY, compactHud } from './battle/compact-hud.ts';
+import { COMPACT_HUD_QUERY } from './battle/compact-hud.ts';
 import { LetterReminder } from './town/letter-reminder.ts';
 import { leaderboardAvailable } from './leaderboard/leaderboard-availability.ts';
 import {
@@ -20,6 +20,7 @@ import {
   leaderboardSettings,
 } from './leaderboard/leaderboard-preference.ts';
 import { createEndlessResultFlow } from './leaderboard/endless-result-flow.ts';
+import { createRuntimeLoop } from './battle/runtime-loop.ts';
 import { DamageNumbersPreference } from './battle/damage-numbers.ts';
 import { JourneyCardPanel } from './content/journey-card-panel.ts';
 import { PanelHost, type PanelLocation } from './ui/panel-host.ts';
@@ -61,8 +62,7 @@ import {
   victoryModal,
 } from './ui/lobby-ui.ts';
 import { enterTownVisit, executeMortalAction, marketAmbushPanel } from './town/town-host.ts';
-import { altarPromptKey, computeManualInput, trapModalTab } from './battle/input-controller.ts';
-import { destinationInput } from './town/walk-navigation.ts';
+import { altarPromptKey, trapModalTab } from './battle/input-controller.ts';
 import { dispatchAction, type ActionShell } from './ui/action-controller.ts';
 import * as sceneFlow from './battle/scene-flow.ts';
 import { DebugEntry } from './services/debug-entry.ts';
@@ -156,7 +156,6 @@ import {
   backupUnreadableSave,
   MAX_SAVE_FILE_BYTES,
 } from './core/save-transfer.ts';
-import { autoplayChoice, autoplayInput, autoplayMoveInterval } from './battle/autoplay.ts';
 import { Renderer } from './battle/render.ts';
 import { GuideSource } from './guide/guide-source.ts';
 import { GAME_SITE_URL, SUPPORT_CODE_IMAGE, TELEMETRY_SETTINGS } from './core/setting.ts';
@@ -166,7 +165,6 @@ import { createErrorWatch } from './services/error-report.ts';
 import { assetUrl } from './core/asset-url.ts';
 import { MobileDisplay } from './battle/mobile-display.ts';
 
-import { ScreenAwake, autoplayScreenAwake } from './battle/screen-awake.ts';
 import { FrameRate } from './battle/frame-rate.ts';
 import { GameAudio } from './battle/game-audio.ts';
 import { SoundSettings } from './services/sound-settings.ts';
@@ -714,7 +712,7 @@ function renderLobby(returnYears?: number) {
   if (inMortalWorld) persist();
   inMortalWorld = false;
   document.body.classList.remove('in-mortal');
-  canvasDirty = true;
+  runtimeLoop.canvasDirty = true;
   void mobileDisplay.leave();
   const realm = currentRealm(save);
   const completed = save.completed.includes(FINAL_TRIAL_STAGE);
@@ -1396,7 +1394,7 @@ function renderHud() {
 }
 
 function updateHud() {
-  refreshHudMode();
+  runtimeLoop.refreshHudMode();
   return sceneFlow.updateHud(shellBindings());
 }
 
@@ -1719,7 +1717,7 @@ function resetLifetime(
 function renderTribulationPending() {
   if (game) {
     game.pause();
-    previousState = game.state;
+    runtimeLoop.previousState = game.state;
   }
   clearInput();
   panel = 'tribulation-pending';
@@ -1733,7 +1731,7 @@ function beginTribulation() {
 function renderTribulationForfeit() {
   if (game) {
     game.pause();
-    previousState = game.state;
+    runtimeLoop.previousState = game.state;
   }
   clearInput();
   panel = 'tribulation-forfeit';
@@ -1846,8 +1844,8 @@ function shellBindings(): ActionShell {
     get adSupplies() { return adSupplies; },
     get adTimer() { return adTimer; },
     set adTimer(next) { adTimer = next; },
-    get aiChoiceTime() { return aiChoiceTime; },
-    set aiChoiceTime(next) { aiChoiceTime = next; },
+    get aiChoiceTime() { return runtimeLoop.aiChoiceTime; },
+    set aiChoiceTime(next) { runtimeLoop.aiChoiceTime = next; },
     get alignStarterWithPath() { return alignStarterWithPath; },
     get allowsSchool() { return allowsSchool; },
     get ambushScene() { return ambushScene; },
@@ -1938,8 +1936,8 @@ function shellBindings(): ActionShell {
     get journeyCardReturn() { return journeyCardReturn; },
     get journeyCardReturnLocation() { return journeyCardReturnLocation; },
     set journeyCardReturnLocation(next) { journeyCardReturnLocation = next; },
-    get lastFrame() { return lastFrame; },
-    set lastFrame(next) { lastFrame = next; },
+    get lastFrame() { return runtimeLoop.lastFrame; },
+    set lastFrame(next) { runtimeLoop.lastFrame = next; },
     get lastMortalTick() { return lastMortalTick; },
     set lastMortalTick(next) { lastMortalTick = next; },
     get leaveTown() { return leaveTown; },
@@ -1959,8 +1957,8 @@ function shellBindings(): ActionShell {
     get mortalTab() { return mortalTab; },
     set mortalTab(next) { mortalTab = next; },
     get mortalTabContent() { return mortalTabContent; },
-    get nextAiMove() { return nextAiMove; },
-    set nextAiMove(next) { nextAiMove = next; },
+    get nextAiMove() { return runtimeLoop.nextAiMove; },
+    set nextAiMove(next) { runtimeLoop.nextAiMove = next; },
     get offlineAction() { return offlineAction; },
     get panel() { return panel; },
     set panel(next) { panel = next; },
@@ -1971,8 +1969,8 @@ function shellBindings(): ActionShell {
     set pendingRun(next) { pendingRun = next; },
     get performance() { return performance; },
     get persist() { return persist; },
-    get previousState() { return previousState; },
-    set previousState(next) { previousState = next; },
+    get previousState() { return runtimeLoop.previousState; },
+    set previousState(next) { runtimeLoop.previousState = next; },
     get readHometownLetter() { return readHometownLetter; },
     get realmInfo() { return realmInfo; },
     get refreshAdCountdown() { return refreshAdCountdown; },
@@ -2229,7 +2227,7 @@ function handleAction(action: string, id?: string) {
     }
     button.setAttribute('aria-pressed', String(damageNumbers.enabled));
     button.textContent = damageNumbers.enabled ? '关闭' : '开启';
-    canvasDirty = true;
+    runtimeLoop.canvasDirty = true;
     return;
   }
   if (
@@ -2586,20 +2584,73 @@ canvas.addEventListener('lostpointercapture', releasePointer);
 window.addEventListener('resize', () => {
   clearInput();
   renderer.resize();
-  canvasDirty = true;
-  refreshHudMode();
+  runtimeLoop.canvasDirty = true;
+  runtimeLoop.refreshHudMode();
 });
-let compactHudMode = compactHud();
-function refreshHudMode() {
-  if (guideSource.current?.tourActive) return;
-  const next = compactHud();
-  if (next === compactHudMode) return;
-  compactHudMode = next;
-  if (!game || settled) return;
-  renderHud();
-  if (game.state === 'paused' && panel === '') renderPause();
-}
-window.matchMedia(COMPACT_HUD_QUERY).addEventListener('change', refreshHudMode);
+const runtimeLoop = createRuntimeLoop({
+  game: () => game,
+  save,
+  panel: () => panel,
+  abandonConfirm: () => abandonConfirm,
+  settled: () => settled,
+  setSettled: (value) => {
+    settled = value;
+  },
+  saveLock: () => saveLock,
+  clickDestination: () => clickDestination,
+  setClickDestination: (value) => {
+    clickDestination = value;
+  },
+  keys,
+  touchInput: () => touchInput,
+  setLastMortalTick: (value) => {
+    lastMortalTick = value;
+  },
+  settlementRetryAt: () => settlementRetryAt,
+  assetsReady: () => assetsReady,
+  sceneLoading: () => sceneLoading,
+  inMortalWorld: () => inMortalWorld,
+  inTown: () => inTown,
+  inMarket: () => inMarket,
+  selectedStage: () => selectedStage,
+  rankingOffer: () => rankingOffer,
+  townScene: () => townScene,
+  marketScene: () => marketScene,
+  ambushScene: () => ambushScene,
+  renderer,
+  frameRate,
+  guideSource,
+  chronicleSource,
+  marketEventSource,
+  letterReminder,
+  toastElement,
+  ui,
+  modal,
+  handleAction,
+  clearInput,
+  persist,
+  renderChoices,
+  renderPause,
+  finishRun,
+  renderDeath,
+  renderTribulationPending,
+  renderLifespanEnd,
+  beginJourneyFarewell,
+  renderEndlessResult: () => endlessFlow.renderResult(),
+  updateHud,
+  renderHud,
+  syncChronicleIndicators,
+  hideAchievementNotice,
+  hideLetterReminder,
+  showLetterReminder,
+  rankingReady,
+  showRankingOffer,
+  showRankingUnavailable,
+  renderSaveLock,
+  tickMortal,
+  toast,
+});
+window.matchMedia(COMPACT_HUD_QUERY).addEventListener('change', () => runtimeLoop.refreshHudMode());
 window.addEventListener('pagehide', () => {
   if (game && !settled && !quitTracked && (game.state === 'playing' || game.state === 'paused')) {
     quitTracked = true;
@@ -2614,222 +2665,16 @@ window.addEventListener('storage', (event) => {
 window.setInterval(() => {
   if ((game && !settled) || inMortalWorld) persist();
 }, 5000);
-let lastBackgroundSave = 0;
-let canvasDirty = true;
-let lastRenderedState: Game['state'] | undefined;
-let lastFrame = performance.now(),
-  lastHud = 0,
-  previousState = '',
-  nextAiMove = 0,
-  aiChoiceTime = 0;
-function simulate(dt: number, now: number) {
-  if (game) {
-    if (save.autoplay) {
-      if (game.state === 'playing' && now >= nextAiMove) {
-        game.input = autoplayInput(game);
-        nextAiMove = now + autoplayMoveInterval(game);
-      }
-      if (game.state === 'upgrade') {
-        aiChoiceTime += dt;
-        if (aiChoiceTime >= 0.9) {
-          const choice = autoplayChoice(game);
-          if (choice) handleAction(choice.reroll ? 'reroll' : 'choose', `${choice.index}`);
-          aiChoiceTime = 0;
-        }
-      } else aiChoiceTime = 0;
-    } else {
-      game.input =
-        clickDestination && game.state === 'playing'
-          ? destinationInput(game.player, clickDestination, game.stats.speed * dt)
-          : computeManualInput(keys, touchInput);
-      if (clickDestination && !game.input.x && !game.input.y) clickDestination = null;
-    }
-    const realmBefore = realmInfo(
-      save.cultivation,
-      save.completed.includes(FINAL_TRIAL_STAGE),
-    ).step;
-    game.update(dt);
-    if (!game.endless && !game.tribulation && tribulationDue(save)) {
-      if (panel !== 'tribulation-pending' && panel !== 'tribulation-forfeit') {
-        renderTribulationPending();
-        persist();
-      }
-      return;
-    }
-    if (!game.endless && game.expired) {
-      if (previousState !== 'lost') {
-        previousState = 'lost';
-        if (isExtremeLife(save)) beginJourneyFarewell('extreme');
-        else renderLifespanEnd();
-        persist();
-      }
-      return;
-    }
-    if (game.state !== previousState) {
-      clearInput();
-      previousState = game.state;
-      if (game.state === 'upgrade') {
-        renderChoices();
-        persist();
-      }
-      if (game.state === 'paused') renderPause();
-      if (game.state === 'won' && !settled) finishRun();
-      if (!game) return;
-      if (game.state === 'lost' && !settled) {
-        if (game.endless) {
-          settled = true;
-          endlessFlow.renderResult();
-        } else if (abandonConfirm) finishRun();
-        else {
-          renderDeath();
-          persist();
-        }
-      }
-    }
-    if (settlementRetryAt && now >= settlementRetryAt && !saveLock && !settled) finishRun();
-    if (
-      !settled &&
-      realmInfo(save.cultivation, save.completed.includes(FINAL_TRIAL_STAGE)).step !== realmBefore
-    )
-      persist();
-    if (now - lastHud > 100) {
-      updateHud();
-      lastHud = now;
-    }
-  }
-}
-const screenAwake = new ScreenAwake();
-function syncScreenAwake() {
-  screenAwake.setActive(autoplayScreenAwake(save.autoplay, game?.state, !!saveLock || settled));
-}
-function tick(now: number, draw: boolean) {
-  if (guideSource.current?.tourActive || marketEventSource.current?.treasureTrialSource.active) {
-    lastFrame = lastMortalTick = now;
-    return;
-  }
-  let remaining = Math.max(0, Math.min(2, (now - lastFrame) / 1000));
-  lastFrame = now;
-  if (save.autoplay) {
-    while (remaining > 0) {
-      const dt = Math.min(1 / 30, remaining);
-      simulate(dt, now - remaining * 1000);
-      remaining -= dt;
-    }
-  } else simulate(Math.min(0.05, remaining), now);
-  syncScreenAwake();
-  if (
-    draw &&
-    !inMortalWorld &&
-    (canvasDirty ||
-      renderer.needsRedraw ||
-      !game ||
-      game.state === 'playing' ||
-      game.state !== lastRenderedState)
-  ) {
-    renderer.draw(
-      game,
-      now,
-      game?.sceneStage ?? selectedStage,
-      game ? 0 : realmInfo(save.cultivation, save.completed.includes(FINAL_TRIAL_STAGE)).index,
-      save.path,
-    );
-    lastRenderedState = game?.state;
-    canvasDirty = false;
-  }
-}
-function frame(now: number) {
-  syncChronicleIndicators(false);
-  // 先续接下一帧，避免切屏时一次临时绘图异常让整个循环永久停止。
-  requestAnimationFrame(frame);
-  const blocked =
-    game ||
-    ambushScene ||
-    save.mortal.marketSocial?.ambush ||
-    saveLock ||
-    marketEventSource.current?.treasureTrialSource.active;
-  if (blocked) hideAchievementNotice();
-  if (
-    toastElement.hasAttribute('data-letter-reminder') &&
-    (blocked ||
-      inMortalWorld ||
-      panel ||
-      document.hidden ||
-      !document.hasFocus() ||
-      sceneLoading ||
-      !assetsReady ||
-      guideSource.current?.tourActive ||
-      !ui.querySelector('.lobby-main') ||
-      sectDuesPending(save) ||
-      tribulationDue(save) ||
-      lifespanInfo(save).remaining === 0)
-  )
-    hideLetterReminder();
-  chronicleSource.flush(
-    !blocked &&
-      !document.hidden &&
-      !guideSource.current?.tourActive &&
-      !toastElement.classList.contains('visible'),
-    (text) => toast(text, 3200, true),
-  );
-  if (!blocked && !inMortalWorld && !panel) {
-    letterReminder.flush(
-      save,
-      {
-        atHome: !inMortalWorld && !!ui.querySelector('.lobby-main'),
-        gamePresent: !!game,
-        panel,
-        foreground: !document.hidden && document.hasFocus(),
-        toastVisible: toastElement.classList.contains('visible'),
-        blocked:
-          !!blocked ||
-          sceneLoading ||
-          !assetsReady ||
-          !!guideSource.current?.tourActive ||
-          sectDuesPending(save) ||
-          tribulationDue(save) ||
-          lifespanInfo(save).remaining === 0,
-      },
-      showLetterReminder,
-    );
-  }
-  rankingOffer?.flush(save, rankingReady(), showRankingOffer, showRankingUnavailable);
-  if (saveLock) {
-    guideSource.current?.stopInterfaceTour();
-    marketEventSource.current?.treasureTrialSource.stop();
-  }
-  if (guideSource.current?.tourActive || marketEventSource.current?.treasureTrialSource.active) {
-    lastFrame = lastMortalTick = now;
-    return;
-  }
-  frameRate.sample(now, !document.hidden && !inMortalWorld && game?.state === 'playing');
-  syncScreenAwake();
-  if (saveLock && !modal.querySelector('.save-lock')) renderSaveLock();
-  if (save.journeyEnded) return;
-  townScene?.update(
-    now,
-    townClockRunning(inTown, !!townScene?.ready, !document.hidden, document.hasFocus(), panel),
-  );
-  marketScene?.update(
-    now,
-    townClockRunning(inMarket, !!marketScene?.ready, !document.hidden, document.hasFocus(), panel),
-  );
-  ambushScene?.update(
-    now,
-    !saveLock && panel === 'market-ambush' && !document.hidden && document.hasFocus(),
-  );
-  tickMortal(now);
-  tick(now, true);
-}
 const backgroundClock = new Worker(new URL('./core/background-clock.ts', import.meta.url), {
   type: 'module',
 });
 backgroundClock.onmessage = () => {
   if (document.hidden && save.autoplay) {
     const now = performance.now();
-    tick(now, false);
-    if (game && !settled && now - lastBackgroundSave >= 5000) {
+    runtimeLoop.tick(now, false);
+    if (game && !settled && now - runtimeLoop.lastBackgroundSave >= 5000) {
       persist();
-      lastBackgroundSave = now;
+      runtimeLoop.lastBackgroundSave = now;
     }
   }
 };
@@ -2899,7 +2744,7 @@ if (restoringExtremeRun && pendingRun) {
     renderPrologue();
   });
 }
-requestAnimationFrame(frame);
+requestAnimationFrame(runtimeLoop.frame);
 preloadRewardAds();
 void import('./ui/first-run-tour.ts')
   .then(({ queueFirstRunTour }) => queueFirstRunTour(shellBindings(), saveRead.status === 'empty'))
