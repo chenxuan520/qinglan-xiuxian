@@ -385,12 +385,6 @@
   order: 1;
   font-size: 9px;
 }
-.choice-weapon-tag {
-  display: inline;
-}
-.choice-weapon-tag + .choice-weapon-tag::before {
-  content: ' · ';
-}
 .choice-select {
   order: 2;
   display: flex;
