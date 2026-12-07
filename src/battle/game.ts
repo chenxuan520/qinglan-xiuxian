@@ -12,7 +12,7 @@ import {
 } from './boss-mechanics.ts';
 import { enemyCombatStats } from './enemy-stats.ts';
 import { ENDLESS, type EndlessLoadout } from './endless.ts';
-import { ALTARS, createAltar, type AltarState } from './altars.ts';
+import { createAltar, type AltarState } from './altars.ts';
 import { recordBestiarySeen } from '../content/bestiary-seen.ts';
 import { ownsCurio, bossCurio, soulWoodMultiplier } from '../items/curio-data.ts';
 import { curioCombo, treasureDisplayName, windThunderCombo } from '../items/curio-combos.ts';
@@ -43,6 +43,23 @@ export type {
   GameState,
 } from './game-types.ts';
 import { validateRunSnapshot } from './game-validation.ts';
+import {
+  acceptAltar as runAcceptAltar,
+  altarCostYears as getAltarCostYears,
+  canAcceptAltar as canRunAltar,
+  leaveAltar as runLeaveAltar,
+  preserveAltarLife as runPreserveAltarLife,
+  updateAltar as runUpdateAltar,
+  updateAltarEffects as runUpdateAltarEffects,
+  type AltarOps,
+} from './altar-runtime.ts';
+import {
+  beginCacheChallenge as runBeginCacheChallenge,
+  cacheApproachProgress as getCacheApproachProgress,
+  cacheNearby as getCacheNearby,
+  updateCacheChallenge as runUpdateCacheChallenge,
+  type CacheOps,
+} from './cache-challenge.ts';
 import {
   contactDamageSource,
   shotDamageSource,
@@ -93,8 +110,6 @@ import {
   ENEMY_TACTICS,
   ENEMY_CAST_RANGE,
   ENEMY_FIELD_REACH,
-  CACHE_CHALLENGE,
-  REGION_ENCOUNTERS,
   STAGE_ENEMIES,
   enemyRoster,
   enemyWave,
@@ -142,7 +157,6 @@ import {
   syncTribulationClock,
   tribulationDue,
   gainCultivation,
-  lifespanInfo,
 } from '../core/progress.ts';
 import type { SaveData } from '../core/progress.ts';
 import { BOSS_ENTRANCE_DURATION } from './boss-entrance.ts';
@@ -234,6 +248,31 @@ export class Game {
   private altarRandom: () => number;
   cacheChallenge: CacheChallenge | null = null;
   private cacheApproachStartedAt: number | null = null;
+  #altarOps: AltarOps = {
+    random: () => this.altarRandom(),
+    effect: (x, y, life, radius, color, kind, text, x2, y2) =>
+      this.#effect(x, y, life, radius, color, kind, text, x2, y2),
+    heal: (amount) => this.heal(amount),
+    hitEnemy: (enemy, damage, crit, source) => this.hitEnemy(enemy, damage, crit, source),
+    weaponHitDamage: (weapon, includeCombo) => this.weaponHitDamage(weapon, includeCombo),
+    zone: (x, y, radius, life, damage, color, kind, delay, hostile) =>
+      this.zone(x, y, radius, life, damage, color, kind, delay, hostile),
+    pause: () => this.pause(),
+    resume: () => this.resume(),
+    announce: (message) => this.announce(message),
+    onEvent: (name) => this.onEvent(name),
+    maxHealth: () => this.#maximumHealth(),
+  };
+  #cacheOps: CacheOps = {
+    spawnEnemy: (type, elite, boss, at) => this.spawnEnemy(type, elite, boss, at),
+    announce: (message) => this.announce(message),
+    onEvent: (name) => this.onEvent(name),
+    getCacheApproachStartedAt: () => this.cacheApproachStartedAt,
+    setCacheApproachStartedAt: (value) => {
+      this.cacheApproachStartedAt = value;
+    },
+    beginCacheChallenge: () => this.beginCacheChallenge(),
+  };
   private nextEnemySlowAt = 0;
   private nextEnemyBindAt = 0;
   private nextEnemySealAt = 0;
@@ -3669,277 +3708,37 @@ export class Game {
       for (const child of this.enemies) if (child.summonedBy === e.id) child.dead = true;
   }
   get altarCostYears() {
-    const limit = lifespanInfo(this.save).limit;
-    return Number.isFinite(limit) ? Math.round(limit * 2) / 10 : 0;
+    return getAltarCostYears(this);
   }
   get canAcceptAltar() {
-    return (
-      this.state === 'paused' &&
-      this.altar?.phase === 'prompt' &&
-      !this.save.autoplay &&
-      !this.tribulation &&
-      !this.bossSpawned &&
-      this.player.hp > 0 &&
-      !this.expired &&
-      (this.altar.kind !== 'wood' ||
-        this.save.age + this.altarCostYears < lifespanInfo(this.save).limit)
-    );
+    return canRunAltar(this);
   }
   acceptAltar() {
-    const a = this.altar;
-    if (!a || !this.canAcceptAltar) return false;
-    a.phase = 'accepted';
-    const until = (seconds: number) => Math.min(this.stageDuration, this.time + seconds);
-    const altarColor = STAGES[this.stage].color;
-    this.#effect(a.x, a.y, 0.4, 45, altarColor, 'altar-collapse');
-    this.#effect(this.player.x, this.player.y, 0.5, 220, altarColor, 'altar-pulse');
-    switch (a.kind) {
-      case 'wood':
-        this.save.age += this.altarCostYears;
-        if (this.elapsedYears !== undefined) this.elapsedYears += this.altarCostYears;
-        this.heal(this.player.maxHp);
-        a.regenUntil = until(20);
-        break;
-      case 'fire':
-        this.player.hp = Math.max(1, this.player.hp - Math.floor(this.player.hp * 0.3));
-        this.#effect(this.player.x, this.player.y, 0.6, 700, '#f08a4b', 'altar-firewave');
-        for (const e of [...this.enemies])
-          if (!e.dead && !e.boss) {
-            if (this.effects.length < 200) this.#effect(e.x, e.y, 0.35, 22, '#f08a4b', 'impact');
-            this.hitEnemy(
-              e,
-              e.maxHp * (e.elite || e.bossSummon?.kind === 'heart' ? 0.15 : 0.5),
-              false,
-              'altar',
-            );
-          }
-        break;
-      case 'ice':
-        for (const e of this.enemies) if (!e.dead && !e.boss) e.frozenUntil = until(8);
-        a.slowUntil = until(20);
-        break;
-      case 'poison':
-        a.damageUntil = until(30);
-        this.corroded = Math.max(this.corroded, a.damageUntil - this.time);
-        break;
-      case 'soul':
-        a.deathUntil = until(30);
-        this.altarHealthScale = 0.8;
-        this.player.maxHp = Math.max(1, this.#maximumHealth());
-        this.player.hp = Math.min(this.player.hp, this.player.maxHp);
-        break;
-      case 'thunder':
-        a.thunderUntil = until(30);
-        a.nextThunderAt = this.time + 2;
-        a.nextBacklashAt = this.time + 6;
-        break;
-    }
-    this.announce(`${ALTARS[this.stage].name} · 已献祭`);
-    this.resume();
-    this.onEvent('altar');
-    return true;
+    return runAcceptAltar(this, this.#altarOps);
   }
   leaveAltar() {
-    if (this.state !== 'paused' || this.altar?.phase !== 'prompt') return;
-    this.altar.phase = 'offered';
-    this.altar.left = false;
-    this.resume();
-    this.onEvent('altar');
+    runLeaveAltar(this, this.#altarOps);
   }
   #preserveAltarLife() {
-    if (this.player.hp <= 0 && (this.altar?.deathUntil ?? 0) > this.time && !this.expired) {
-      this.player.hp = 1;
-      if (this.time - this.altarSavedAt >= 0.6)
-        this.#effect(this.player.x, this.player.y - 58, 0.9, 0, STAGES[4].color, 'text', '借命');
-      this.altarSavedAt = this.time;
-    }
+    runPreserveAltarLife(this, this.#altarOps);
   }
   #updateAltarEffects(dt: number) {
-    const a = this.altar;
-    if (!a || a.phase !== 'accepted') return;
-    const healingTime = Math.min(dt, Math.max(0, a.regenUntil - (this.time - dt)));
-    if (healingTime > 0) this.heal(this.player.maxHp * 0.02 * healingTime);
-    if (a.kind !== 'thunder') return;
-    while (a.nextThunderAt <= Math.min(this.time, a.thunderUntil) + 1e-8) {
-      a.nextThunderAt += 2;
-      const targets = this.enemies.filter(
-        (e) => !e.dead && !e.boss && distance(e, this.player) <= 600,
-      );
-      const starter = this.weapons[0];
-      const damage = this.weaponHitDamage(starter) * 5;
-      for (let i = 0; i < 3 && targets.length; i++) {
-        const [e] = targets.splice(Math.floor(this.altarRandom() * targets.length), 1);
-        this.#effect(e.x, e.y, 0.35, 30, STAGES[5].color, 'lightning');
-        this.hitEnemy(e, damage, false, 'altar');
-      }
-    }
-    while (a.nextBacklashAt <= Math.min(this.time, a.thunderUntil) + 1e-8) {
-      a.nextBacklashAt += 6;
-      // 不让最后一道预警越过妖王登场；其余落雷的伤害/预警保持一致。
-      const life = Math.min(0.15, this.stageDuration - this.time - 1);
-      if (life > 0)
-        this.zone(
-          this.player.x,
-          this.player.y,
-          60,
-          life,
-          this.player.maxHp * 0.15,
-          STAGES[5].color,
-          'blast',
-          1,
-          true,
-        );
-    }
+    runUpdateAltarEffects(this, this.#altarOps, dt);
   }
   #updateAltar(dt: number) {
-    const a = this.altar;
-    if (
-      !a ||
-      this.tribulation ||
-      this.isFinalTrial ||
-      this.state !== 'playing' ||
-      this.player.hp <= 0
-    )
-      return;
-    const latest = this.stageDuration - 60;
-    if (a.phase === 'pending' && this.time >= a.spawnAt) {
-      if (this.bossSpawned || (this.time > latest + 1e-8 && this.time - dt > a.spawnAt + 1e-8))
-        a.phase = 'gone';
-      else if (!['offered', 'active'].includes(this.cacheChallenge?.phase ?? '')) {
-        const angle = this.altarRandom() * TAU;
-        const radius = 300 + this.altarRandom() * 150;
-        a.x = this.player.x + Math.cos(angle) * radius;
-        a.y = this.player.y + Math.sin(angle) * radius;
-        a.expiresAt = Math.min(this.time, latest) + 30;
-        a.phase = 'offered';
-        this.announce(`${STAGES[this.stage].name} · ${ALTARS[this.stage].name} 现世`);
-        this.onEvent('altar');
-      }
-    }
-    if (a.phase !== 'offered') return;
-    if (this.time >= a.expiresAt || this.bossSpawned) {
-      a.phase = 'gone';
-      this.announce(`${ALTARS[this.stage].name}隐去`);
-      this.onEvent('altar');
-      return;
-    }
-    const nearby = distance(a, this.player) <= 70;
-    if (!nearby) a.left = true;
-    else if (a.left) {
-      a.left = false;
-      if (!this.save.autoplay) {
-        a.phase = 'prompt';
-        this.pause();
-        this.onEvent('altar');
-      }
-    }
+    runUpdateAltar(this, this.#altarOps, dt);
   }
   get cacheNearby() {
-    const c = this.cacheChallenge;
-    return (
-      !!c &&
-      c.phase === 'offered' &&
-      this.time < c.deadline &&
-      distance(c, this.player) <= CACHE_CHALLENGE.approach
-    );
+    return getCacheNearby(this);
   }
   get cacheApproachProgress() {
-    return this.cacheNearby && this.cacheApproachStartedAt !== null
-      ? Math.min(
-          1,
-          Math.max(0, this.time - this.cacheApproachStartedAt) / CACHE_CHALLENGE.holdSeconds,
-        )
-      : 0;
+    return getCacheApproachProgress(this, this.#cacheOps);
   }
   beginCacheChallenge() {
-    const c = this.cacheChallenge;
-    if (
-      this.state !== 'playing' ||
-      this.player.hp <= 0 ||
-      !this.cacheNearby ||
-      !c ||
-      countMatching(
-        this.enemies,
-        (e) => !e.dead && e.elite && !e.boss && e.bossSummon?.kind !== 'heart',
-      ) > 2
-    )
-      return false;
-    c.phase = 'active';
-    this.cacheApproachStartedAt = null;
-    c.deadline = Math.min(
-      this.time + CACHE_CHALLENGE.fightSeconds,
-      STAGES[this.stage].minutes * 60 - 12,
-    );
-    const d = distance(c, this.player) || 1;
-    const nx = distance(c, this.player) > 1 ? (c.x - this.player.x) / d : 1;
-    const ny = distance(c, this.player) > 1 ? (c.y - this.player.y) / d : 0;
-    c.guardians = REGION_ENCOUNTERS[this.stage].guardians.map((type, i) => {
-      const side = i ? 90 : -90;
-      const e = this.spawnEnemy(type, true, false, {
-        x: c.x + nx * 110 - ny * side,
-        y: c.y + ny * 110 + nx * side,
-      });
-      e.hp = e.maxHp *= 0.7;
-      e.cacheGuardian = true;
-      return e.id;
-    });
-    this.nextElite = Math.max(this.nextElite, this.time + 12);
-    this.announce(`${REGION_ENCOUNTERS[this.stage].name} · 击败两名守匣精英`);
-    this.onEvent('cache');
-    return true;
+    return runBeginCacheChallenge(this, this.#cacheOps);
   }
   private updateCacheChallenge() {
-    if (this.tribulation || this.isFinalTrial || this.state !== 'playing' || this.player.hp <= 0)
-      return;
-    const duration = STAGES[this.stage].minutes * 60;
-    if (
-      !this.cacheChallenge &&
-      this.time >= duration * CACHE_CHALLENGE.offerAt &&
-      this.time < duration * CACHE_CHALLENGE.offerAt + CACHE_CHALLENGE.offerSeconds &&
-      !this.bossSpawned
-    ) {
-      const norm = Math.hypot(this.input.x, this.input.y);
-      this.cacheChallenge = {
-        x: this.player.x + (norm ? this.input.x / norm : 1) * 280,
-        y: this.player.y + (norm ? this.input.y / norm : 0) * 280,
-        phase: 'offered',
-        deadline: Math.min(this.time + CACHE_CHALLENGE.offerSeconds, duration - 60),
-        guardians: [],
-      };
-      this.announce('守匣灵阵出现 · 入阵停留片刻即可开阵');
-      this.onEvent('cache');
-    }
-    const c = this.cacheChallenge;
-    if (!c || !['offered', 'active'].includes(c.phase)) return;
-    if (this.time >= c.deadline) {
-      c.phase = 'expired';
-      this.cacheApproachStartedAt = null;
-      for (const e of this.enemies) if (e.cacheGuardian) e.dead = true;
-      this.announce('守匣灵阵散去 · 继续历练');
-      this.onEvent('cache');
-    } else if (c.phase === 'offered') {
-      if (
-        !this.cacheNearby ||
-        countMatching(
-          this.enemies,
-          (e) => !e.dead && e.elite && !e.boss && e.bossSummon?.kind !== 'heart',
-        ) > 2
-      )
-        this.cacheApproachStartedAt = null;
-      else {
-        this.cacheApproachStartedAt ??= this.time;
-        if (this.cacheApproachProgress >= 1) this.beginCacheChallenge();
-      }
-    } else if (
-      c.phase === 'active' &&
-      c.guardians.every((id) => !this.enemies.some((e) => e.id === id && !e.dead))
-    ) {
-      c.phase = 'cleared';
-      for (const e of this.enemies) if (e.cacheGuardian) e.dead = true;
-      this.pickups.push({ x: c.x, y: c.y, kind: 'chest', value: 1, pull: false });
-      this.announce('守匣挑战完成 · 炼器宝匣已解封');
-      this.onEvent('cache');
-    }
+    runUpdateCacheChallenge(this, this.#cacheOps);
   }
   private zone(
     x: number,
