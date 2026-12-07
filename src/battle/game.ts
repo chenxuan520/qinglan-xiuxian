@@ -44,6 +44,16 @@ export type {
 } from './game-types.ts';
 import { validateRunSnapshot } from './game-validation.ts';
 import {
+  initEndlessState,
+  updateEndless as runUpdateEndless,
+  type EndlessOps,
+} from './endless-runtime.ts';
+import {
+  initTribulationState,
+  updateTribulation as runUpdateTribulation,
+  type TribulationOps,
+} from './tribulation-runtime.ts';
+import {
   acceptAltar as runAcceptAltar,
   altarCostYears as getAltarCostYears,
   canAcceptAltar as canRunAltar,
@@ -273,6 +283,40 @@ export class Game {
     },
     beginCacheChallenge: () => this.beginCacheChallenge(),
   };
+  #endlessOps: EndlessOps = {
+    canEvolve: (id) => this.canEvolve(id),
+    maxHealth: () => this.#maximumHealth(),
+    bossArrival: (enemy) => this.bossArrival(enemy),
+    spawnEnemy: (type, elite, boss, at, bossStage) =>
+      this.spawnEnemy(type, elite, boss, at, bossStage),
+    announce: (message) => this.announce(message),
+    onEvent: (name) => this.onEvent(name),
+    getEndlessNext: () => this.endlessNext,
+    setEndlessNext: (value) => {
+      this.endlessNext = value;
+    },
+    getEndlessWave: () => this.endlessWave,
+    setEndlessWave: (value) => {
+      this.endlessWave = value;
+    },
+    getEndlessSceneAnnounced: () => this.endlessSceneAnnounced,
+    setEndlessSceneAnnounced: (value) => {
+      this.endlessSceneAnnounced = value;
+    },
+  };
+  #tribulationOps: TribulationOps = {
+    realm: () => this.realm,
+    maxHealth: () => this.#maximumHealth(),
+    setBaseHp: (value) => {
+      this.baseHp = value;
+    },
+    spawnEnemy: (type, elite, boss, at, bossStage) =>
+      this.spawnEnemy(type, elite, boss, at, bossStage),
+    hostileShot: (from, nx, ny, speed, damage) => this.hostileShot(from, nx, ny, speed, damage),
+    zone: (x, y, radius, life, damage, color, kind, delay, hostile) =>
+      this.zone(x, y, radius, life, damage, color, kind, delay, hostile),
+    announce: (message) => this.announce(message),
+  };
   private nextEnemySlowAt = 0;
   private nextEnemyBindAt = 0;
   private nextEnemySealAt = 0;
@@ -434,58 +478,12 @@ export class Game {
       Math.random,
       source?.path ?? save.path,
     );
-    g.tribulation = save.tribulations + 1;
-    g.altar = null;
-    if (source) {
-      g.spiritRoot = source.spiritRoot;
-      g.rootElements = [...source.rootElements];
-      g.weapons = source.weapons.map((w) => ({ ...w, timer: 0 }));
-      g.passives = { ...source.passives };
-      g.level = source.level;
-    } else {
-      g.weapons[0].level = 6;
-      g.weapons[0].evolved = true;
-    }
-    g.baseHp = spiritRootInfo(g.spiritRoot).baseHp + realmBonuses(g.realm).hp;
-    g.player.hp = g.player.maxHp = g.#maximumHealth();
-    g.player.y = 240;
-    g.bossSpawned = true;
-    const boss = g.spawnEnemy(10, false, true, { x: 0, y: 0 }, 6);
-    boss.hp = boss.maxHp = tribulationRules(g.tribulation).hp * realmDamageMultiplier(23);
-    boss.radius = 65;
-    boss.speed = 0;
-    boss.damage = g.player.maxHp * tribulationRules(g.tribulation).damage;
-    g.announce(`第 ${g.tribulation} 次天劫 · 先避雷，再攻核心`);
+    initTribulationState(g, source, g.#tribulationOps);
     return g;
   }
   static createEndless(save: SaveData, loadout: EndlessLoadout, random = Math.random) {
     const g = new Game(structuredClone(save), FINAL_TRIAL_STAGE, 0, random);
-    g.endless = true;
-    g.altar = null;
-    g.level = MAX_RUN_LEVEL;
-    g.xp = 0;
-    g.weapons = loadout.weapons.map((id) => ({
-      id: id as WeaponKind,
-      level: MAX_WEAPON_LEVEL,
-      evolved: false,
-      timer: 0,
-    }));
-    g.passives = {};
-    if (g.save.mortal.member) g.passives[g.save.mortal.member.id] = MAX_PASSIVE_LEVEL;
-    for (const id of loadout.passives) g.passives[id] = MAX_PASSIVE_LEVEL;
-    for (const w of g.weapons) if (g.canEvolve(w.id)) w.evolved = true;
-    g.player.maxHp = g.#maximumHealth();
-    g.player.hp = g.player.maxHp;
-    const start = Math.max(1, Math.floor(loadout.start ?? 1));
-    g.endlessRound = start;
-    g.endlessStart = start;
-    g.endlessWave = 0;
-    g.endlessNext = 'kings';
-    g.endlessPhase = 'rest';
-    g.endlessNextAt = 1;
-    g.endlessSceneAnnounced = false;
-    g.nextTrialBossAt = Number.POSITIVE_INFINITY; // 无尽模式不走终关的定时妖王预告
-    g.announce(`劫海试剑 · 第 ${start} 轮`);
+    initEndlessState(g, loadout, g.#endlessOps);
     return g;
   }
   get remaining() {
@@ -1212,82 +1210,7 @@ export class Game {
       this.announce(this.#pendingComboNotices.shift()!);
   }
   private updateTribulation() {
-    const boss = this.boss;
-    if (!boss) return;
-    if (distance(this.player, boss) < boss.radius + 13)
-      this.hurtPlayer(boss.damage, false, false, contactDamageSource(boss, this));
-    if (this.time < this.tribulationNextAt) return;
-    const power = this.tribulation - 1;
-    const rules = tribulationRules(this.tribulation);
-    const warning = rules.warning;
-    const step = this.tribulationStep;
-    const aim = Math.atan2(this.player.y - boss.y, this.player.x - boss.x);
-    const speed = 190 + Math.min(6, power) * 25;
-    const shoot = (angle: number, velocity = speed) => {
-      this.hostileShot(boss, Math.cos(angle), Math.sin(angle), velocity, boss.damage * 0.85);
-      const shot = this.shots[this.shots.length - 1];
-      shot.color = '#d2b5ff';
-      shot.radius = 8;
-      shot.life = 3.8;
-    };
-    const fan = (angle: number, count: number, spread: number) => {
-      for (let i = 0; i < count; i++) shoot(angle + (i / (count - 1) - 0.5) * spread);
-    };
-    const strike = (x: number, y: number, radius: number, delay = warning) =>
-      this.zone(x, y, radius, 0.5, boss.damage, '#d2b5ff', 'blast', delay, true);
-    const ring = (radius: number, count: number, gap: number, size: number, delay = warning) => {
-      for (let i = 0; i < count; i++) {
-        if (gap >= 0 && (i - gap + count) % count < 3) continue;
-        const angle = (i / count) * TAU;
-        strike(Math.cos(angle) * radius, Math.sin(angle) * radius, size, delay);
-      }
-    };
-    if (step === 0) {
-      this.announce('天劫 · 追身三雷与雷弹 · 侧移离开标记');
-      fan(aim, 3 + Math.min(4, power), 0.7);
-      for (let i = 0; i < 3; i++)
-        strike(
-          this.player.x + this.input.x * 65 * i,
-          this.player.y + this.input.y * 65 * i,
-          50 + Math.min(15, power * 2),
-          warning + i * 0.4,
-        );
-    } else if (step === 1) {
-      this.announce('天劫 · 缺月雷环 · 寻找缺口');
-      const count = Math.min(24, 14 + power);
-      const gap = Math.floor(this.random() * count);
-      for (let i = 0; i < count; i++) {
-        if ((i - gap + count) % count >= 3) shoot((i / count) * TAU, speed * 0.85);
-      }
-      for (let wave = 0; wave < 3; wave++)
-        ring(120 + wave * 120, count, gap, 38, warning + wave * 0.3);
-      if (this.tribulation >= 3) strike(this.player.x, this.player.y, 55);
-    } else if (step === 2) {
-      this.announce('天劫 · 横贯雷柱与交叉弹幕 · 穿过空隙');
-      for (let i = 0; i < 4; i++) fan((i * TAU) / 4 + this.time * 0.17, 3, 0.32);
-      const vertical = Math.floor(this.time / 10) % 2 === 0;
-      const gap = Math.floor(this.random() * 7) - 3;
-      for (let i = -6; i <= 6; i++) {
-        if (i === gap || i === gap + 1) continue;
-        strike(vertical ? 0 : i * 70, vertical ? i * 70 : 0, 38);
-        if (this.tribulation >= 5) strike(vertical ? i * 70 : 0, vertical ? 0 : i * 70, 38);
-      }
-    } else if (step === 3) {
-      this.announce('天劫 · 雷界收束与散射 · 返回内圈');
-      fan(aim, 5 + Math.min(6, power), Math.PI * 1.2);
-      ring(365, 24, -1, 68);
-      if (this.tribulation >= 4) strike(this.player.x, this.player.y, 55);
-    } else {
-      this.zones = this.zones.filter((zone) => !zone.hostile);
-      this.shots = this.shots.filter((s) => s.kind !== 'hostile');
-      this.tribulationOpeningDamage = 0;
-      this.announce('天劫核心显露 · 御器反击');
-      this.tribulationStep = 0;
-      this.tribulationNextAt = this.time + rules.opening;
-      return;
-    }
-    this.tribulationStep++;
-    this.tribulationNextAt = this.time + rules.interval;
+    runUpdateTribulation(this, this.#tribulationOps);
   }
   private bossArrival(enemy: Enemy) {
     this.effects.push({
@@ -1372,90 +1295,7 @@ export class Game {
     this.onEvent('boss');
   }
   private updateEndless() {
-    if (this.endlessPhase === 'rest') {
-      if (
-        this.endlessNext === 'kings' &&
-        this.endlessWave > 0 &&
-        !this.endlessSceneAnnounced &&
-        this.time >= this.endlessNextAt - ENDLESS.sceneShift
-      ) {
-        this.endlessSceneAnnounced = true;
-        const to = Math.min(this.endlessRound, FINAL_TRIAL_STAGE);
-        if (to !== Math.min(this.endlessRound - 1, FINAL_TRIAL_STAGE))
-          this.announce(`踏入 · ${STAGES[to].name}`);
-      }
-      if (this.time < this.endlessNextAt) return;
-      if (this.endlessNext === 'sovereign') this.spawnEndlessSovereign();
-      else this.spawnEndlessKings();
-      return;
-    }
-    if (this.endlessPhase === 'kings') {
-      if (!this.enemies.some((e) => e.boss && !e.dead)) {
-        this.endlessPhase = 'rest';
-        this.endlessNext = 'sovereign';
-        this.endlessNextAt = this.time + ENDLESS.roundDelay;
-      }
-      return;
-    }
-    if (!this.enemies.some((e) => e.boss && !e.dead)) {
-      // 每轮打完直接回满，不受治疗增减效果影响。
-      this.player.hp = this.player.maxHp;
-      this.endlessPhase = 'rest';
-      this.endlessNext = 'kings';
-      this.endlessNextAt = this.time + ENDLESS.roundDelay;
-      this.announce(`第 ${this.endlessRound} 轮已破 · 劫海再起`);
-    }
-  }
-  private spawnEndlessKings() {
-    this.endlessSceneAnnounced = false;
-    this.endlessWave++;
-    if (this.endlessWave > 1) this.endlessRound++;
-    const round = this.endlessRound;
-    const hpFactor = ENDLESS.hpGrowth ** (round - 1);
-    const damageFactor = ENDLESS.damageGrowth ** (round - 1);
-    // 六王气血与伤害统一按太虚劫灵的终关数值，不再随各自阶位递增。
-    const base = enemyCombatStats(
-      this.stage,
-      this.difficulty,
-      this.time,
-      10,
-      false,
-      true,
-      ENDLESS.kingStatStage,
-      0,
-    );
-    const stages = TRIAL_BOSS_STAGES.slice(0, 6);
-    stages.forEach((bossStage, i) => {
-      const angle = (i / stages.length) * TAU;
-      const enemy = this.spawnEnemy(
-        10,
-        false,
-        true,
-        {
-          x: this.player.x + Math.cos(angle) * (this.viewport.width / 2 + 70),
-          y: this.player.y + Math.sin(angle) * (this.viewport.height / 2 + 70),
-        },
-        bossStage,
-      );
-      enemy.hp = enemy.maxHp = base.hp * ENDLESS.kingHpScale * hpFactor;
-      enemy.damage = base.damage * damageFactor;
-      this.bossArrival(enemy);
-    });
-    this.endlessPhase = 'kings';
-    const scene = STAGES[Math.min(round - 1, FINAL_TRIAL_STAGE)].name;
-    this.announce(`第 ${round} 轮 · ${scene} · 六王齐至`);
-    this.onEvent('boss');
-  }
-  private spawnEndlessSovereign() {
-    const round = this.endlessRound;
-    const enemy = this.spawnEnemy(10, false, true, undefined, FINAL_TRIAL_STAGE);
-    enemy.hp = enemy.maxHp =
-      enemy.maxHp * ENDLESS.sovereignHpScale * ENDLESS.hpGrowth ** (round - 1);
-    enemy.damage *= ENDLESS.damageGrowth ** (round - 1);
-    this.bossArrival(enemy);
-    this.endlessPhase = 'sovereign';
-    this.announce(`第 ${round} 轮 · 九天执劫仙尊降临`);
-    this.onEvent('boss');
+    runUpdateEndless(this, this.#endlessOps);
   }
   spawnEnemy(
     type?: number,
