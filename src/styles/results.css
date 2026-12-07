@@ -327,6 +327,11 @@
   border-bottom: 1px solid var(--border);
   text-align: left;
 }
+/* 伤害与承伤两张报表连续出现时，共用中间那条分隔线。 */
+.damage-report + .damage-taken {
+  margin-top: 0;
+  border-top: 0;
+}
 .damage-heading,
 .damage-label {
   display: flex;

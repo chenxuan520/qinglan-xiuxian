@@ -141,6 +141,20 @@
 .endless-board-self {
   background: #aac8aa12;
 }
+/* 劫海榜只有单行名次：名次与名字同一行，返回按钮不铺满整行。 */
+[data-endless-board-host] .leaderboard-entries > li {
+  padding: 18px 12px;
+}
+[data-endless-board-host] .leaderboard-rank {
+  grid-row: 1;
+  align-self: center;
+}
+[data-endless-board-host] .leaderboard-return {
+  display: block;
+  width: auto;
+  min-width: 160px;
+  margin: 18px auto 0;
+}
 .endless-board-refresh {
   margin-top: 12px;
 }
