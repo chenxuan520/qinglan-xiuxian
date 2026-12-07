@@ -96,6 +96,8 @@ import {
   fullscreenButton,
   retreatEstimate,
   damageReport,
+  damageTakenReport,
+  fatalHitLine,
   updateStorySoundButton,
   telemetryRow,
   ERROR_NOTICE_ACTIONS,
@@ -1518,7 +1520,7 @@ function renderEndlessResult(replay = false) {
   const started = (shown.start ?? 1) > 1 ? ` · 自第 ${shown.start} 轮起` : '';
   const board = rankingEnabled();
   panel = 'endless-result';
-  modal.innerHTML = `<div class="modal-backdrop"><section class="result-panel" role="dialog" aria-modal="true" aria-label="劫海试剑结算"><div class="eyebrow">劫海试剑</div><h2>剑止于此</h2><p>到达第 ${record.round} 轮 · 坚持 ${formatTime(record.seconds)} · 击败妖王 ${record.bosses} 位${(record.start ?? 1) > 1 ? ` · 自第 ${record.start} 轮起` : ''}</p>${isNew ? '<p class="boss-reward">新纪录</p>' : ''}<p class="panel-note">本机最佳 · 第 ${shown.round} 轮 · ${formatTime(shown.seconds)} · ${shown.bosses} 位妖王${started}</p><div class="result-actions"><button class="primary-button" data-action="endless-retry">再试一次</button>${board ? '<button class="secondary-button" data-action="endless-board">劫海榜</button>' : ''}<button class="secondary-button" data-action="endless-exit">返回</button></div></section></div>`;
+  modal.innerHTML = `<div class="modal-backdrop"><section class="result-panel" role="dialog" aria-modal="true" aria-label="劫海试剑结算"><div class="eyebrow">劫海试剑</div><h2>剑止于此</h2><p>到达第 ${record.round} 轮 · 坚持 ${formatTime(record.seconds)} · 击败妖王 ${record.bosses} 位${(record.start ?? 1) > 1 ? ` · 自第 ${record.start} 轮起` : ''}</p>${fatalHitLine(game)}${isNew ? '<p class="boss-reward">新纪录</p>' : ''}<p class="panel-note">本机最佳 · 第 ${shown.round} 轮 · ${formatTime(shown.seconds)} · ${shown.bosses} 位妖王${started}</p><details class="disclosure settlement-details"><summary>伤害与承伤明细</summary>${damageReport(game)}${damageTakenReport(game)}</details><div class="result-actions"><button class="primary-button" data-action="endless-retry">再试一次</button>${board ? '<button class="secondary-button" data-action="endless-board">劫海榜</button>' : ''}<button class="secondary-button" data-action="endless-exit">返回</button></div></section></div>`;
   if (board && endlessUploadState?.seq === seq)
     setEndlessResultNote(key, seq, endlessUploadState.text);
   if (board) {

@@ -398,6 +398,34 @@
 .result-panel .boss-reward {
   color: #e6d296;
 }
+.fatal-source,
+.result-panel > .fatal-source,
+.settlement-content > .fatal-source {
+  margin: 14px 0;
+  color: #e6b7a6;
+  font-size: 13px;
+  letter-spacing: 0.5px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: baseline;
+}
+.fatal-source strong,
+.fatal-source b {
+  color: #f2d9c4;
+  font-weight: 400;
+}
+.fatal-source strong {
+  white-space: nowrap;
+}
+.fatal-source-hit,
+.fatal-damage {
+  white-space: nowrap;
+}
+.fatal-damage::before {
+  content: '·';
+  margin-right: 6px;
+}
 .boss-reward small {
   display: block;
   color: #9db297;

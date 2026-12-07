@@ -122,6 +122,23 @@ export function validateRunSnapshot(
       ])
     )
       return null;
+    if (s.fatalHit !== undefined && s.fatalHit !== null) {
+      // 可选快照字段：旧快照缺省回退，保持 SAVE_SCHEMA 49 以继续恢复旧进行中局。
+      if (
+        typeof s.fatalHit !== 'object' ||
+        typeof s.fatalHit.source !== 'string' ||
+        !s.fatalHit.source ||
+        !Number.isFinite(s.fatalHit.damage) ||
+        s.fatalHit.damage < 0
+      )
+        return null;
+    }
+    if (s.damageTaken !== undefined) {
+      if (!s.damageTaken || typeof s.damageTaken !== 'object' || Array.isArray(s.damageTaken))
+        return null;
+      for (const [source, amount] of Object.entries(s.damageTaken))
+        if (!source || !Number.isFinite(amount) || amount < 0) return null;
+    }
     if (
       !Number.isInteger(s.stage) ||
       s.stage < 0 ||

@@ -56,11 +56,14 @@ class TrialGame extends Game {
     }
   }
 
-  override hurtPlayer(damage: number, burn = false, poison = false) {
-    super.hurtPlayer(damage, burn, poison);
+  override hurtPlayer(damage: number, burn = false, poison = false, source = '未知伤害') {
+    super.hurtPlayer(damage, burn, poison, source);
     // Retain ordinary hurt/retaliation/invulnerability. A fatal exhibition hit
     // replenishes health instead of entering the real death/revival flow.
-    if (this.player.hp <= 0) this.player.hp = this.player.maxHp;
+    if (this.player.hp <= 0) {
+      this.player.hp = this.player.maxHp;
+      this.fatalHit = null;
+    }
   }
 }
 

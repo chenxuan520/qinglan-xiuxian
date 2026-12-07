@@ -43,6 +43,12 @@ export type {
   GameState,
 } from './game-types.ts';
 import { validateRunSnapshot } from './game-validation.ts';
+import {
+  contactDamageSource,
+  shotDamageSource,
+  zoneDamageSource,
+  type FatalHit,
+} from './damage-source.ts';
 import { BOSS_FOLLOWUP } from './boss-followup.ts';
 import {
   bossPursuitCooldown,
@@ -209,6 +215,8 @@ export class Game {
   private sovereignRecoveryPending = false;
   damageDealt = 0;
   damageBySource: Record<string, number> = {};
+  fatalHit: FatalHit | null = null;
+  damageTaken: Record<string, number> = {};
   bossCultivation = 0;
   revivesUsed = 0;
   altar: AltarState | null = null;
@@ -688,6 +696,8 @@ export class Game {
       nextElite: this.nextElite,
       damageDealt: this.damageDealt,
       damageBySource: { ...this.damageBySource },
+      fatalHit: this.fatalHit ? { ...this.fatalHit } : null,
+      damageTaken: { ...this.damageTaken },
       bossCultivation: this.bossCultivation,
       revivesUsed: this.revivesUsed,
       tribulation: this.tribulation,
@@ -913,6 +923,8 @@ export class Game {
         if (!Number.isFinite(sourceDamage) || sourceDamage - g.damageDealt > damageTolerance)
           return null;
       }
+      if (s.fatalHit) g.fatalHit = { source: s.fatalHit.source, damage: s.fatalHit.damage };
+      if (s.damageTaken) g.damageTaken = { ...s.damageTaken };
       if (
         s.bossCultivation !== undefined &&
         (!Number.isFinite(s.bossCultivation) || s.bossCultivation < 0)
@@ -1033,8 +1045,12 @@ export class Game {
       const damage = this.burning.damage * (elapsed / this.burning.life);
       this.burning.damage -= damage;
       this.burning.life = Math.max(0, this.burning.life - elapsed);
-      if (!this.#blockComboDamage(damage)) p.hp = Math.max(0, p.hp - damage);
+      const before = p.hp;
+      const blocked = this.#blockComboDamage(damage);
+      if (!blocked) p.hp = Math.max(0, p.hp - damage);
       this.#preserveAltarLife();
+      if (!blocked)
+        this.#recordDamageTaken('持续 · 灼烧余烬', Math.max(0, before - Math.max(0, p.hp)));
       if (p.hp === 0) {
         this.state = 'lost';
         this.clearSovereignSkills();
@@ -1157,7 +1173,8 @@ export class Game {
   private updateTribulation() {
     const boss = this.boss;
     if (!boss) return;
-    if (distance(this.player, boss) < boss.radius + 13) this.hurtPlayer(boss.damage);
+    if (distance(this.player, boss) < boss.radius + 13)
+      this.hurtPlayer(boss.damage, false, false, contactDamageSource(boss, this));
     if (this.time < this.tribulationNextAt) return;
     const power = this.tribulation - 1;
     const rules = tribulationRules(this.tribulation);
@@ -1733,7 +1750,7 @@ export class Game {
       d = distance(e, p);
       if (d < e.radius + 13 && !e.dead) {
         if (soulContact && !this.buddhaShieldReady) this.enemySeal();
-        this.hurtPlayer(e.damage);
+        this.hurtPlayer(e.damage, false, false, contactDamageSource(e, this));
       }
       if (
         d > Math.max(this.viewport.width, this.viewport.height) * 1.5 &&
@@ -2664,7 +2681,7 @@ export class Game {
       e.x += e.dx * travel;
       e.y += e.dy * travel;
       if (e.charge <= BOSS_MECHANICS.wolfDash && distance(e, this.player) < e.radius + 13)
-        this.hurtPlayer(e.damage);
+        this.hurtPlayer(e.damage, false, false, contactDamageSource(e, this));
       if (e.charge === 0) state.round = 0;
     }
   }
@@ -3221,6 +3238,7 @@ export class Game {
             this.hostileShotDamage(b),
             effect === 1 || (!this.isFinalTrial && this.stage === 1 && b.enemySkill === 'firebolt'),
             b.bossStage === 3 || (b.bossStage === FINAL_TRIAL_STAGE && effect === 3),
+            shotDamageSource(b, this),
           );
           b.life = 0;
         } else if (b.miasmaArrow && !this.tribulation && distance(b, b.origin) >= 500) {
@@ -3351,7 +3369,7 @@ export class Game {
             z.spinInner! &&
           hazardDistance(z, this.player) < z.radius + 8
         ) {
-          this.hurtPlayer(z.damage);
+          this.hurtPlayer(z.damage, false, false, zoneDamageSource(z, this));
           z.hitCooldown = 0.6;
         }
         continue;
@@ -3399,6 +3417,7 @@ export class Game {
               z.damage * (poison ? this.medicine.poison : 1),
               (this.stage === 1 && z.kind === 'enemy-firepath') || groundEffect === 1,
               poison || groundEffect === 3,
+              zoneDamageSource(z, this),
             );
           }
         } else if (z.kind === 'pagoda') {
@@ -4253,6 +4272,7 @@ export class Game {
     if (this.endless) return false;
     if (this.state !== 'lost' || this.revivesUsed >= MAX_REVIVES || this.expired) return false;
     this.revivesUsed++;
+    this.fatalHit = null;
     this.slowed = 0;
     this.immobilized = 0;
     this.sealed = 0;
@@ -4293,14 +4313,21 @@ export class Game {
     else if (effect === 5) this.enemyBind();
     // 1 灼烧、3 蚀体经由 hurtPlayer 的 burn / poison 参数施加
   }
-  hurtPlayer(damage: number, burn = false, poison = false) {
+  #recordDamageTaken(source: string, amount: number) {
+    if (amount <= 0) return;
+    this.damageTaken[source] = (this.damageTaken[source] || 0) + amount;
+    if (this.player.hp <= 0) this.fatalHit = { source, damage: amount };
+  }
+  hurtPlayer(damage: number, burn = false, poison = false, source = '未知伤害') {
     if (this.player.invincible > 0 || this.state !== 'playing') return;
     const total = damage * this.stats.armor;
     if (this.#blockComboDamage(total)) return;
     const burning = burn && this.burning.life <= 0 ? total * 0.2 : 0;
     if (burning > 0) this.burning = { life: ENEMY_CONTROL.burn, damage: burning };
+    const before = this.player.hp;
     this.player.hp -= total;
     this.#preserveAltarLife();
+    this.#recordDamageTaken(source, Math.max(0, before - Math.max(0, this.player.hp)));
     if (this.player.hp <= 0) this.clearSovereignSkills();
     this.player.invincible = 0.8;
     if (poison && total > 0) this.enemyCorrode();

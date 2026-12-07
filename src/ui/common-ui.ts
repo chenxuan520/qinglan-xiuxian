@@ -299,6 +299,31 @@ export function damageReport(game: Game | null) {
     })
     .join('')}<p class="panel-note">按实际扣血统计，不含击杀时的溢出伤害；反伤单列。</p></section>`;
 }
+function escapeHtml(text: string) {
+  return text.replace(
+    /[&<>"']/g,
+    (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]!,
+  );
+}
+const damageTakenColors = ['#d08a7a', '#c9a36a', '#8fb59a', '#8fa9c9', '#b09ac9', '#a7bbae'];
+export function fatalHitLine(game: Game | null) {
+  if (!game?.fatalHit) return '';
+  return `<p class="fatal-source"><span class="fatal-source-hit">致命一击：<strong>${escapeHtml(game.fatalHit.source)}</strong></span><span class="fatal-damage">伤害 <b>${formatNumber(Math.round(game.fatalHit.damage))}</b></span></p>`;
+}
+export function damageTakenReport(game: Game | null) {
+  if (!game) return '';
+  const rows = Object.entries(game.damageTaken ?? {})
+    .filter(([, damage]) => damage > 0)
+    .sort((a, b) => b[1] - a[1]);
+  if (!rows.length) return '';
+  const total = rows.reduce((sum, [, damage]) => sum + damage, 0);
+  return `<section class="damage-report damage-taken" aria-label="本局承伤统计"><div class="damage-heading"><h3>本局承伤构成</h3><span>总承伤 ${formatNumber(Math.round(total))}</span></div>${rows
+    .map(([source, damage], index) => {
+      const percent = total > 0 ? (damage / total) * 100 : 0;
+      return `<div class="damage-row" style="--damage-color:${damageTakenColors[index % damageTakenColors.length]}"><span class="damage-other">✧</span><div class="damage-detail"><div class="damage-label"><strong>${escapeHtml(source)}</strong><span>${formatNumber(Math.round(damage))} <b>${percent.toFixed(1)}%</b></span></div><div class="damage-bar"><i style="width:${percent}%"></i></div></div></div>`;
+    })
+    .join('')}<p class="panel-note">按实际扣血统计；借命与复活保留已累计承伤。</p></section>`;
+}
 export function updateStorySoundButton(button: HTMLButtonElement, sound: boolean) {
   const label = sound ? '关闭声音' : '开启声音';
   button.innerHTML = smallIcon(sound ? 'sound' : 'mute');
