@@ -103,9 +103,12 @@ export function castBossSkill(
   const stage = e.bossStage ?? host.stage;
   const enraged = e.hp < e.maxHp / 2;
   const followup = e.gravityFollowup === true;
+  const sovereignFollowup = !followup ? e.sovereignFollowup : undefined;
   let phase = -1;
   if (followup) {
     delete e.gravityFollowup;
+  } else if (sovereignFollowup) {
+    delete e.sovereignFollowup;
   } else {
     const selected = e.skillStep ?? 0;
     phase = stage === FINAL_TRIAL_STAGE && selected === 8 && !enraged ? 6 : selected;
@@ -190,6 +193,17 @@ export function castBossSkill(
     swordTide(true);
     zhuxianSword(host, ops, e, true);
     host.announce('九天执劫仙尊 · 天罡剑潮 · 诛仙一剑');
+    return;
+  }
+  if (sovereignFollowup === 'judgement') {
+    sovereignJudgement(host, ops, e);
+    host.announce('九天执劫仙尊 · 金阙天兵 · 天刑落劫');
+    return;
+  }
+  if (sovereignFollowup === 'sword') {
+    // 冲撞后折锋诛仙采用常态预警（0.4s），留足二次横移反应窗口。
+    zhuxianSword(host, ops, e, false);
+    host.announce('九天执劫仙尊 · 踏云雷袭 · 折锋诛仙');
     return;
   }
   if (stage === FINAL_TRIAL_STAGE && phase >= 6) {
@@ -361,9 +375,11 @@ export function castBossSkill(
         swordTide();
       } else if (phase === 4) {
         heavenlySoldiers(host, ops, e);
+        if (enraged) e.sovereignFollowup = 'judgement';
       } else {
         startBossCharge(ops, e, nx, ny, 1);
         blast(e.x, e.y, 85);
+        if (enraged) e.sovereignFollowup = 'sword';
       }
       break;
   }
@@ -507,6 +523,7 @@ export function clearSovereignSkills(host: BossCombatHost) {
     delete e.judgements;
     delete e.gravityUntil;
     delete e.gravityFollowup;
+    delete e.sovereignFollowup;
   }
 }
 
@@ -518,6 +535,7 @@ export function updateSovereignSkills(host: BossCombatHost, ops: BossCombatOps, 
       delete e.judgements;
       delete e.gravityUntil;
       delete e.gravityFollowup;
+      delete e.sovereignFollowup;
       continue;
     }
     if (e.gravityUntil !== undefined) {

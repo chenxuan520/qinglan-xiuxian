@@ -1499,8 +1499,14 @@ export class Game {
           : baseBehavior;
       if (e.boss) {
         e.pursuitCooldown = (e.pursuitCooldown ?? 2.5) - dt;
-        // 归墟引力后的连招先于距离追袭，否则追袭会重新拉长出招冷却。
-        if (d > 330 && e.charge <= 0 && e.pursuitCooldown <= 0 && !e.gravityFollowup) {
+        // 归墟引力/半血连招后的下一拍先于距离追袭，否则追袭会重新拉长出招冷却。
+        if (
+          d > 330 &&
+          e.charge <= 0 &&
+          e.pursuitCooldown <= 0 &&
+          !e.gravityFollowup &&
+          !e.sovereignFollowup
+        ) {
           const stage = e.bossStage ?? this.stage;
           if (stage === 3 || stage === 4) {
             e.pursuitCooldown = bossPursuitCooldown(e.hp < e.maxHp / 2);
@@ -2521,6 +2527,7 @@ export class Game {
     delete e.judgements;
     delete e.gravityUntil;
     delete e.gravityFollowup;
+    delete e.sovereignFollowup;
     if (this.endless && e.boss)
       for (const child of this.enemies) if (child.summonedBy === e.id) child.dead = true;
     if (e.boss)

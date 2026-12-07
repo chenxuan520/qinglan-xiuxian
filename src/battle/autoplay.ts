@@ -537,7 +537,8 @@ function autoplayDirection(g: Game) {
     }
     let risk = 0;
     if (zones.length) {
-      score -= (x * g.input.x + y * g.input.y) * 0.02;
+      if (!zones.some((z) => z.kind === 'boss-judgement' && z.delay > 0))
+        score -= (x * g.input.x + y * g.input.y) * 0.02;
       for (const z of zones) {
         if (regionalHazard(z)) {
           risk +=

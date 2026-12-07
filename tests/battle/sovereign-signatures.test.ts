@@ -130,8 +130,10 @@ test('引力按原冷却接剑潮与诛仙一剑，飞剑发射时仍在拉扯�
   assert.equal(e.skillStep, 0);
   const round = [8, 3, e.skillStep];
   while (e.bossSkillQueue!.length) {
+    const combo = e.sovereignFollowup !== undefined;
     g.castBossSkill(e, 1, 0);
-    round.push(e.skillStep!);
+    // 半血连招独立成拍且不推进队列，不计入十招轮转。
+    if (!combo) round.push(e.skillStep!);
   }
   assert.deepEqual(
     round.toSorted((a, b) => a - b),

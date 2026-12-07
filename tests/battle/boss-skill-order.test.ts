@@ -34,6 +34,20 @@ function cast(g: Game, boss = g.boss!) {
     assert.equal(boss.skillStep, phase);
     assert.equal(boss.bossSkillQueue, queue);
   }
+  if (boss.sovereignFollowup) {
+    const followup = boss.sovereignFollowup;
+    const phase = boss.skillStep;
+    const queue = boss.bossSkillQueue;
+    g.castBossSkill(boss, 1, 0);
+    assert.equal(
+      g.notice,
+      followup === 'judgement'
+        ? '九天执劫仙尊 · 金阙天兵 · 天刑落劫'
+        : '九天执劫仙尊 · 踏云雷袭 · 折锋诛仙',
+    );
+    assert.equal(boss.skillStep, phase);
+    assert.equal(boss.bossSkillQueue, queue);
+  }
   const stage = boss.bossStage ?? g.stage;
   const phase = boss.skillStep ?? 0;
   g.castBossSkill(boss, 1, 0);

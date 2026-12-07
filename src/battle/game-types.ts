@@ -31,6 +31,8 @@ export interface Enemy extends Point {
   gravityUntil?: number;
   /** 归墟引力后待接「天罡剑潮 + 诛仙一剑」连招（仅终关仙尊） */
   gravityFollowup?: true;
+  /** 仙尊半血招牌招式后的连续释放后继（仅终关仙尊） */
+  sovereignFollowup?: 'judgement' | 'sword';
   bossSummon?: BossSummon;
   pursuitCooldown?: number;
   windup?: number;

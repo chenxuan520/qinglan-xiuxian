@@ -272,6 +272,14 @@ test('各妖王每轮出齐且交界不连用，仙尊引力连招不占轮转�
             assert.equal(e.bossSkillQueue, queue);
             assert.equal(e.cooldown, bossSkillCooldown(origin, true, enraged));
           }
+          if (e.sovereignFollowup) {
+            const next = e.skillStep;
+            const queue = e.bossSkillQueue;
+            g.castBossSkill(e, 1, 0);
+            assert.equal(e.skillStep, next);
+            assert.equal(e.bossSkillQueue, queue);
+            assert.equal(e.cooldown, bossSkillCooldown(origin, true, enraged));
+          }
           const phase = e.skillStep!;
           assert.notEqual(phase, previous);
           seen.add(phase);

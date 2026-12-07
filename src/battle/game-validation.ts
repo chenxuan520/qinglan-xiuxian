@@ -402,7 +402,8 @@ export function validateRunSnapshot(
       if (
         e.judgements === undefined &&
         e.gravityUntil === undefined &&
-        e.gravityFollowup === undefined
+        e.gravityFollowup === undefined &&
+        e.sovereignFollowup === undefined
       )
         continue;
       if (
@@ -421,6 +422,12 @@ export function validateRunSnapshot(
           e.charge > 0 ||
           e.gravityUntil === undefined ||
           e.gravityUntil <= s.time + Math.max(0, e.cooldown) + BOSS_MECHANICS.swordWarmupEnraged)
+      )
+        return null;
+      if (
+        e.sovereignFollowup !== undefined &&
+        e.sovereignFollowup !== 'judgement' &&
+        e.sovereignFollowup !== 'sword'
       )
         return null;
       if (
