@@ -31,6 +31,7 @@ import {
   trainingYears,
 } from '../../src/core/progress.ts';
 import { entryCost, masteryRewardPool, sectDues, studyPlan } from '../../src/town/mortal.ts';
+import { SECT_ARTS } from '../../src/battle/sect-art-data.ts';
 import { trainingCost } from '../../src/items/training.ts';
 import { ENEMY_CONTROL } from '../../src/battle/regional-hazards.ts';
 import { REGIONAL_DAMAGE_MULTIPLIER } from '../../src/battle/enemy-stats.ts';
@@ -552,4 +553,13 @@ test('道果品第表对照实际计分档位，普通与极限说明同步', ()
   }
   assert.ok(gameplay.includes(`**${EXTREME_SCORE_FACTOR}**`));
   assert.ok(guide.includes(`一命问道 ×${EXTREME_SCORE_FACTOR}`));
+});
+
+test('玩法文档收录十六门镇派绝学', () => {
+  const form = { ground: '地面', aura: '随身', target: '索敌' } as const;
+  for (const art of SECT_ARTS) {
+    assert.ok(gameplay.includes(art.name), art.name);
+    assert.ok(gameplay.includes(art.effect), `${art.name} 效果`);
+    assert.ok(gameplay.includes(`| ${form[art.placement]} |`), `${art.name} 形式`);
+  }
 });

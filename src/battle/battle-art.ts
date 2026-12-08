@@ -25,3 +25,4 @@ export {
   drawArtifactBeam,
   drawArtifactBurst,
 } from './artifact-effects.ts';
+export { drawSectArtUnderlay, drawSectArtOverlay } from './sect-art-render.ts';

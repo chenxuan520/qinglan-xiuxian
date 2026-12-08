@@ -139,6 +139,12 @@
   color: #a3b49f;
   margin-top: 7px;
 }
+.collection-card .endless-art {
+  color: #e5d095;
+}
+.collection-card.selected[disabled] {
+  opacity: 0.65;
+}
 .collection-card .endless-awaken {
   margin-top: 2px;
   color: #a7b59a;

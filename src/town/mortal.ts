@@ -60,10 +60,13 @@ function masteryLimit(save: SaveData) {
   const step = realmInfo(save.cultivation, save.completed.includes(FINAL_TRIAL_STAGE)).step;
   return MASTERY_REALMS.filter((r) => r.step <= step).length;
 }
+export function effectiveMasteryLevel(save: SaveData, id = save.mortal.member?.id): number {
+  if (!id || save.mortal.member?.id !== id) return 0;
+  return Math.min(save.mortal.mastery[id] || 0, masteryLimit(save));
+}
 export function masteryBonus(save: SaveData, id: string) {
-  const level = save.mortal.mastery[id] || 0;
-  if (save.mortal.member?.id !== id || !level) return 0;
-  return Math.min(level, masteryLimit(save)) * MASTERY_PER_LEVEL;
+  const level = effectiveMasteryLevel(save, id);
+  return level ? level * MASTERY_PER_LEVEL : 0;
 }
 export function studyPlan(save: SaveData, withCurio = true) {
   const id = save.mortal.member?.id;

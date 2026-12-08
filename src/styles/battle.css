@@ -131,6 +131,7 @@
   white-space: nowrap;
 }
 .passive-slots > span {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 4px;
@@ -143,6 +144,14 @@
 .passive-slots .icon {
   width: 20px;
   height: 23px;
+}
+.sect-art-meter {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 2px;
+  width: var(--sp);
+  background: #e5d095;
 }
 .passive-slots b {
   font:

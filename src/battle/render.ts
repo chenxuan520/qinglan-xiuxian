@@ -513,6 +513,7 @@ export class Renderer {
         if (houseCombo && z.kind === 'vortex' && z.delay <= 0)
           this.battleArt!.drawComboVortex(c, z, game.time, this.reducedMotion.matches);
       }
+    this.battleArt!.drawSectArtUnderlay?.(c, game, time, this.reducedMotion.matches);
     for (const z of game.zones) {
       if (this.battleArt!.hasArtifactField(z) || !this.visible(z, p, hazardMargin(z))) continue;
       if (drawRegionalField(c, z, time, this.reducedMotion.matches)) continue;
@@ -1135,6 +1136,7 @@ export class Renderer {
       }
     }
     for (const e of game.effects) {
+      if (e.kind.startsWith('sect-')) continue;
       if (e.kind === 'line') continue;
       if (
         e.kind === 'combo-soul' &&
@@ -1291,6 +1293,7 @@ export class Renderer {
       }
       c.restore();
     }
+    this.battleArt!.drawSectArtOverlay?.(c, game, time, this.reducedMotion.matches);
     this.drawEnemyWarnings(game);
     this.battleArt!.drawSovereignWarnings(c, game, this.reducedMotion.matches);
     // 状态文字最后绘制，避免危险区边线穿过禁锢或封宝提示。

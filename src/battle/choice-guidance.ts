@@ -6,11 +6,13 @@ import {
   weaponRootBonus,
 } from '../core/data.ts';
 import { forgeDamageBonus } from '../core/progress.ts';
+import { effectiveMasteryLevel } from '../town/mortal.ts';
+import { SECT_ART_PERFECT_MASTERY, SECT_ART_UNLOCK_MASTERY, sectArtInfo } from './sect-art-data.ts';
 import type { Choice, Game, Weapon } from './game.ts';
 import { treasureDisplayName } from '../items/curio-combos.ts';
 
 type ChoiceContext = Pick<Game, 'weapons' | 'passives' | 'evolutionRequirements'> &
-  Partial<Pick<Game, 'save' | 'spiritRoot' | 'rootElements'>>;
+  Partial<Pick<Game, 'save' | 'spiritRoot' | 'rootElements' | 'tribulation'>>;
 
 export interface ChoiceGuidance {
   text: string;
@@ -54,6 +56,17 @@ export function choiceGuidance(game: ChoiceContext, choice: Choice): ChoiceGuida
     return tags.length ? { text: '', compact: '', blocksEvolution: false, weaponTags: tags } : null;
   }
   if (choice.type !== 'passive') return null;
+  let artHint = '';
+  const member = game.save?.mortal.member;
+  if (member?.id === choice.id && choice.level >= MAX_PASSIVE_LEVEL && !game.tribulation) {
+    const save = game.save!;
+    const mastery = effectiveMasteryLevel(save, choice.id);
+    const art = sectArtInfo(choice.id);
+    if (art && mastery >= SECT_ART_UNLOCK_MASTERY)
+      artHint = `选后激活镇派绝学「${art.name}」${
+        mastery >= SECT_ART_PERFECT_MASTERY ? ' · 圆满' : ''
+      }`;
+  }
   const pending = game.weapons.filter((weapon) => !weapon.evolved);
   const paired = pending.filter((weapon) => {
     const requirements = game.evolutionRequirements(weapon.id);
@@ -73,10 +86,18 @@ export function choiceGuidance(game: ChoiceContext, choice: Choice): ChoiceGuida
         );
       })
     : [];
-  if (!paired.length && !blocked.length) return null;
+  if (!paired.length && !blocked.length)
+    return artHint
+      ? {
+          text: artHint,
+          compact: artHint.replace('选后激活镇派绝学', '激活'),
+          blocksEvolution: false,
+        }
+      : null;
 
   const describe = (compact: boolean) => {
     const parts: string[] = [];
+    if (artHint) parts.push(compact ? artHint.replace('选后激活镇派绝学', '激活') : artHint);
     if (paired.length) {
       if (choice.level < MAX_PASSIVE_LEVEL) {
         parts.push(

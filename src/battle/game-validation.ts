@@ -26,6 +26,7 @@ import {
 import { BOSS_FOLLOWUP } from './boss-followup.ts';
 import { ENEMY_CONTROL } from './regional-hazards.ts';
 import { medicineInfo } from '../items/medicine-data.ts';
+import { validSectArtState } from './sect-art-runtime.ts';
 
 // 当前招式池同时用于原生秘境与终关快照校验。
 const savedBossSkillCount = (stage: number, finalTrial: boolean) =>
@@ -45,6 +46,7 @@ export function validateRunSnapshot(
     if (!s || s.version !== 2 || !['playing', 'paused', 'upgrade', 'lost'].includes(s.state))
       return null;
     if (s.realmScaling !== 3) return null;
+    if (!validSectArtState(s.sectArt, !!s.tribulation)) return null;
     if (
       s.stageDuration !== undefined &&
       (!Number.isFinite(s.stageDuration) || s.stageDuration <= 0)

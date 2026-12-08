@@ -3,6 +3,8 @@ import {
   lifespanAdsRemaining,
   suppliesCooldown,
 } from '../ads/ad-reward-limits.ts';
+import { SECT_ART_PERFECT_MASTERY, SECT_ART_UNLOCK_MASTERY, sectArtInfo } from './sect-art-data.ts';
+import { effectiveMasteryLevel } from '../town/mortal.ts';
 import { STANDALONE } from '../core/build-mode.ts';
 import { isExtremeLife, difficultyAllowed, rewardDisabled } from '../core/life-mode.ts';
 import { resourceFailureContent } from '../items/resource-panel.ts';
@@ -1188,7 +1190,16 @@ export function endlessLoadoutBody(
     member && passivePool.includes(member)
       ? (() => {
           const p = passive(member);
-          return `<button class="collection-card selected" data-action="endless-passive" data-id="${member}" style="--item-color:${p.color}" aria-pressed="true" disabled>${icon(member, p.color)}<div><strong>${p.name}</strong><small>宗门功法 · 不可取消</small></div><span class="equipped-label">宗门</span></button>`;
+          const art = sectArtInfo(member);
+          const mastery = effectiveMasteryLevel(save);
+          const artText = art
+            ? mastery >= SECT_ART_PERFECT_MASTERY
+              ? `绝学 · ${art.name}（圆满）`
+              : mastery >= SECT_ART_UNLOCK_MASTERY
+                ? `绝学 · ${art.name}（初成）`
+                : '精研 5 阶解锁绝学'
+            : '';
+          return `<button class="collection-card selected" data-action="endless-passive" data-id="${member}" style="--item-color:${p.color}" aria-pressed="true" disabled>${icon(member, p.color)}<div><strong>${p.name}</strong><small>宗门功法 · 不可取消</small>${artText ? `<small class="endless-art">${artText}</small>` : ''}</div><span class="equipped-label">宗门</span></button>`;
         })()
       : '';
   const passiveCards = passivePool

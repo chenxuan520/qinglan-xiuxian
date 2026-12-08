@@ -12,6 +12,7 @@ import { formatNumber } from '../../src/core/number-format.ts';
 import { lobbyView } from '../../src/ui/lobby-ui.ts';
 import { settingsContent } from '../../src/ui/settings-ui.ts';
 import { mortalTabContent } from '../../src/town/mortal-ui.ts';
+import { SECT_ARTS } from '../../src/battle/sect-art-data.ts';
 import { SECTS, MAX_MASTERY } from '../../src/town/mortal-data.ts';
 import { advanceMortal, joinSect, sectDues, studyPlan } from '../../src/town/mortal.ts';
 import { SECT_SPECIALTIES } from '../../src/sect/sect-service-data.ts';
@@ -361,12 +362,19 @@ test('各宗专长作为第四项福利，入口位于福利内且费用区不�
     );
     assert.deepEqual(
       [...benefits.matchAll(/data-sect-benefit="([^"]+)"/g)].map((m) => m[1]),
-      ['manual', 'medicine', 'mastery', 'specialty'],
+      ['manual', 'medicine', 'mastery', 'specialty', 'art'],
     );
-    const fourth = benefits.slice(benefits.indexOf('data-sect-benefit="specialty"'));
+    const fourth = benefits.slice(
+      benefits.indexOf('data-sect-benefit="specialty"'),
+      benefits.indexOf('data-sect-benefit="art"'),
+    );
     assert.match(fourth, /<b>四<\/b>/);
     assert.ok(fourth.includes(SECT_SPECIALTIES[sect.id].text));
     assert.ok(fourth.includes('本门专长 · ' + SECT_SPECIALTIES[sect.id].title));
+    assert.match(
+      benefits.slice(benefits.indexOf('data-sect-benefit="art"')),
+      new RegExp(`镇派绝学 · ${SECT_ARTS.find((a) => a.id === sect.id)!.name}`),
+    );
     assert.equal((html.match(/data-action="sect-service-open"/g) ?? []).length, 1);
     assert.doesNotMatch(
       html.slice(html.indexOf('class="mortal-study sect-costs"')),

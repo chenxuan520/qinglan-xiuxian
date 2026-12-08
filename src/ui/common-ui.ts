@@ -1,4 +1,6 @@
 import { rewardDisabled } from '../core/life-mode.ts';
+import { SECT_ARTS } from '../battle/sect-art-data.ts';
+import { SECTS } from '../town/mortal-data.ts';
 // 首页、洞府与战斗共用的纯展示小片段：只按参数渲染 HTML，不读写全局游戏状态。
 import {
   ELEMENTS,
@@ -102,7 +104,7 @@ export function controls(
   display: { available: boolean; active: boolean },
   inGame = false,
 ) {
-  return `${autoplayButton(save.autoplay, inGame)}${soundControl(save, volumeOpen)}${inGame ? '' : `<button class="round-button settings-button" data-action="settings" aria-label="设置" aria-haspopup="dialog" title="设置 · 自动历练、声音与离线资源">${smallIcon('settings')}</button>`}<button class="round-button help-button" data-action="guide" aria-label="修行指南" title="修行指南 · 玩法与道具">?</button>${inGame ? `<button class="round-button damage-button" data-action="damage" aria-label="伤害统计" title="查看本局法宝伤害占比">伤害</button>${fullscreenButton(display.available, display.active)}<button class="round-button" data-action="pause" aria-label="暂停游戏" title="暂停 · Esc">${smallIcon('pause')}</button>` : ''}`;
+  return `${autoplayButton(save.autoplay, inGame)}${soundControl(save, volumeOpen)}${inGame ? '' : `<button class="round-button settings-button" data-action="settings" aria-label="设置" aria-haspopup="dialog" title="设置 · 自动历练、声音与离线资源">${smallIcon('settings')}</button>`}<button class="round-button help-button" data-action="guide" aria-label="修行指南" title="修行指南 · 玩法与道具">?</button>${inGame ? `<button class="round-button damage-button" data-action="damage" aria-label="伤害统计" title="查看本局伤害来源占比">伤害</button>${fullscreenButton(display.available, display.active)}<button class="round-button" data-action="pause" aria-label="暂停游戏" title="暂停 · Esc">${smallIcon('pause')}</button>` : ''}`;
 }
 export function realmVerse(realm: ReturnType<typeof realmInfo>) {
   if (realm.name === '凡人') return '十五离乡问道，凡骨亦可登仙。';
@@ -294,10 +296,20 @@ export function damageReport(game: Game | null) {
       color: STAGES[game.stage].color,
       damage: game.damageBySource.altar,
     });
+  for (const art of SECT_ARTS) {
+    const damage = game.damageBySource[`sect:${art.id}`] || 0;
+    if (damage > 0)
+      rows.push({
+        id: art.id,
+        name: `${SECTS.find((sect) => sect.id === art.id)?.name ?? ''} · ${art.name}`,
+        color: art.color,
+        damage,
+      });
+  }
   const other = Math.max(0, total - rows.reduce((sum, row) => sum + row.damage, 0));
   if (other > 0.01) rows.push({ id: '', name: '其他伤害', color: '#a7bbae', damage: other });
   rows.sort((a, b) => b.damage - a.damage);
-  return `<section class="damage-report" aria-label="本局伤害统计"><div class="damage-heading"><h3>法宝伤害占比</h3><span>总伤害 ${formatNumber(Math.round(total))}</span></div>${rows
+  return `<section class="damage-report" aria-label="本局伤害统计"><div class="damage-heading"><h3>伤害来源占比</h3><span>总伤害 ${formatNumber(Math.round(total))}</span></div>${rows
     .map((row) => {
       const percent = total > 0 ? (row.damage / total) * 100 : 0;
       return `<div class="damage-row" style="--damage-color:${row.color}">${row.id ? icon(row.id, row.color) : '<span class="damage-other">✧</span>'}<div class="damage-detail"><div class="damage-label"><strong>${row.name}</strong><span>${formatNumber(Math.round(row.damage))} <b>${percent.toFixed(1)}%</b></span></div><div class="damage-bar"><i style="width:${percent}%"></i></div></div></div>`;

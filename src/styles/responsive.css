@@ -559,6 +559,11 @@
   .collection-card small {
     display: none;
   }
+  .collection-card .endless-art {
+    display: block;
+    color: #e5d095;
+    font-size: 9px;
+  }
   .forge-dots {
     left: 50%;
     transform: translateX(-50%);

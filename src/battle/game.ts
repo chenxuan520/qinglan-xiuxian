@@ -42,6 +42,7 @@ export type {
   GameState,
 } from './game-types.ts';
 import { validateRunSnapshot } from './game-validation.ts';
+import { effectiveMasteryLevel } from '../town/mortal.ts';
 import {
   anchorHearts as runAnchorHearts,
   castBossMechanic as runCastBossMechanic,
@@ -55,6 +56,24 @@ import {
   type BossCombatOps,
 } from './boss-combat.ts';
 import { castWeapon as runCastWeapon, type WeaponCastOps } from './weapon-cast.ts';
+import {
+  SECT_ART_INITIAL_COOLDOWN,
+  SECT_ART_UNLOCK_MASTERY,
+  sectArtDuration as sectArtDurationFor,
+} from './sect-art-data.ts';
+import {
+  cloneSectArt,
+  onSectArtAfterEnemyHit,
+  onSectArtEnemyKill,
+  onSectArtPickup,
+  onSectArtPlayerHurt,
+  sectArtEnemyDamageBonus,
+  sectArtStatModifiers,
+  syncSectArtUnlock,
+  updateSectArt,
+  type SectArtOps,
+  type SectArtState,
+} from './sect-art-runtime.ts';
 import {
   initEndlessState,
   updateEndless as runUpdateEndless,
@@ -264,6 +283,22 @@ export class Game {
   private endlessSceneAnnounced = false;
   private altarRandom: () => number;
   cacheChallenge: CacheChallenge | null = null;
+  sectArt: SectArtState | null = null;
+  #curseBurstAt = new Map<number, number>();
+  #sectSlowedShots = new WeakSet<Shot>();
+  #sectArtOps: SectArtOps = {
+    effect: (x, y, life, radius, color, kind, text, x2, y2) =>
+      this.#effect(x, y, life, radius, color, kind, text, x2, y2),
+    title: (text, color) =>
+      this.#effect(this.player.x, this.player.y - 72, 0.5, 0, color, 'sect-title', text),
+    heal: (amount) => this.heal(amount),
+    curseBurstAllowed: (id, time) => {
+      const last = this.#curseBurstAt.get(id);
+      if (last !== undefined && time - last < 0.3) return false;
+      this.#curseBurstAt.set(id, time);
+      return true;
+    },
+  };
   private cacheApproachStartedAt: number | null = null;
   #altarOps: AltarOps = {
     random: () => this.altarRandom(),
@@ -466,6 +501,7 @@ export class Game {
       this.entangled = 0;
       this.corroded = 0;
       this.burning = { life: 0, damage: 0 };
+      this.#resetSectArt();
       this.state = 'paused';
       this.announce(`向天借寿 · 寿元 +${years} 年`);
     }
@@ -512,6 +548,7 @@ export class Game {
   static createEndless(save: SaveData, loadout: EndlessLoadout, random = Math.random) {
     const g = new Game(structuredClone(save), FINAL_TRIAL_STAGE, 0, random);
     initEndlessState(g, loadout, g.#endlessOps);
+    syncSectArtUnlock(g, false);
     return g;
   }
   get remaining() {
@@ -546,7 +583,7 @@ export class Game {
     const magnet = this.passivePower('magnet');
     const duration = this.passivePower('duration');
     const devour = this.passivePower('devour');
-    return {
+    const stats = {
       damage:
         (1 + realmBonuses(this.realm).damage) *
         (1 +
@@ -622,6 +659,18 @@ export class Game {
         (1 - (this.passives.devour || 0) * 0.04 * this.medicine.drawback),
       eliteDamage: this.eliteDamage,
       killHeal: devour * this.player.maxHp * 0.0005,
+    };
+    const mods = sectArtStatModifiers(
+      this.tribulation ? null : this.sectArt,
+      this.player.hp / this.player.maxHp,
+    );
+    return {
+      ...stats,
+      damage: stats.damage * mods.damage,
+      cooldown: stats.cooldown * mods.cooldown,
+      speed: stats.speed * mods.speed,
+      armor: stats.armor * mods.armor,
+      xp: stats.xp * mods.xp,
     };
   }
   announce(message: string) {
@@ -780,6 +829,7 @@ export class Game {
       nextEnemySkillAt: this.nextEnemySkillAt,
       nextMedicinePulse: this.nextMedicinePulse,
       medicineHpFactor: this.medicine.hp,
+      ...(this.sectArt ? { sectArt: cloneSectArt(this.sectArt) } : {}),
     };
   }
   static restore(
@@ -974,7 +1024,8 @@ export class Game {
               TREASURES.some((t) => t.id === id) ||
               id === 'bone' ||
               id === 'other' ||
-              id === 'altar'
+              id === 'altar' ||
+              (id.startsWith('sect:') && PASSIVES.some((p) => p.id === id.slice(5)))
             ) ||
             !Number.isFinite(amount) ||
             amount < 0
@@ -1020,6 +1071,23 @@ export class Game {
         g.state = 'lost';
         g.player.hp = 0;
       }
+      if (s.sectArt) {
+        g.sectArt = cloneSectArt(s.sectArt);
+        const member = g.save.mortal.member;
+        const mastery = effectiveMasteryLevel(g.save);
+        if (
+          !member ||
+          s.sectArt.id !== member.id ||
+          (g.passives[member.id] || 0) < MAX_PASSIVE_LEVEL ||
+          mastery < SECT_ART_UNLOCK_MASTERY
+        )
+          g.sectArt = null;
+        else {
+          g.sectArt.mastery = mastery;
+          if (g.sectArt.activeLeft <= 0) g.sectArt.duration = sectArtDurationFor(mastery);
+        }
+      }
+      if (!g.sectArt) syncSectArtUnlock(g, false);
       g.announce('重续仙缘 · 上次历练已恢复');
       g.creditCultivation(false);
       g.recordRunAchievements();
@@ -1197,6 +1265,7 @@ export class Game {
     }
     if (!this.tribulation) this.updateEnemies(dt);
     this.updateAwakenWaves();
+    updateSectArt(this, dt, this.#sectArtOps);
     this.updateShots(dt);
     this.updateZones(dt);
     this.updateCacheChallenge();
@@ -2048,6 +2117,19 @@ export class Game {
   }
   private updateShots(dt: number) {
     for (const b of this.shots) {
+      const art = this.sectArt;
+      if (
+        b.kind === 'hostile' &&
+        !b.bossMotion &&
+        art?.id === 'area' &&
+        art.activeLeft > 0 &&
+        !this.#sectSlowedShots.has(b) &&
+        Math.hypot(b.x - art.x, b.y - art.y) <= art.radius
+      ) {
+        b.vx *= 0.65;
+        b.vy *= 0.65;
+        this.#sectSlowedShots.add(b);
+      }
       b.life -= dt;
       b.age += dt;
       if (['flute', 'nail', 'skull'].includes(b.kind)) {
@@ -2360,13 +2442,18 @@ export class Game {
     for (const item of this.pickups) {
       if (this.corroded > 0 && item.kind === 'heal') continue;
       const d = distance(item, p);
-      if (d < s.magnet || item.pull) {
+      const magnet =
+        this.sectArt?.id === 'magnet' && this.sectArt.activeLeft > 0
+          ? Math.max(s.magnet, 340)
+          : s.magnet;
+      if (d < magnet || item.pull) {
         item.pull = true;
         const step = Math.min(d, (360 + (d > 300 ? 500 : 0)) * dt);
         item.x += ((p.x - item.x) / (d || 1)) * step;
         item.y += ((p.y - item.y) / (d || 1)) * step;
       }
       if (distance(item, p) < 20) {
+        onSectArtPickup(this, this.#sectArtOps);
         if (item.kind === 'xp') {
           if (this.level < MAX_RUN_LEVEL) this.xp += item.value * s.xp;
           this.onEvent('pickup');
@@ -2690,6 +2777,11 @@ export class Game {
   }
   hitEnemy(e: Enemy, damage: number, crit = false, source = 'other', attack?: BossAttack) {
     if (e.dead || (source === 'altar' && e.boss)) return;
+    damage *= sectArtEnemyDamageBonus(this.sectArt, e.id);
+    if (crit && this.sectArt?.id === 'crit' && this.sectArt.targets.includes(e.id)) {
+      const critDamage = this.stats.criticalDamage;
+      damage *= (critDamage + 0.25) / critDamage;
+    }
     if (source !== 'altar') damage *= this.#comboDamage(source);
     if (e.boss && this.#guardedBosses.has(e.id)) damage *= 1 - BOSS_MECHANICS.heartGuard;
     if (!e.boss) {
@@ -2721,6 +2813,8 @@ export class Game {
       damage *= multiplier;
     }
     if (source !== 'altar' && (e.elite || e.boss)) damage *= this.eliteDamage;
+    // 绝学对妖王的单次实际扣血上限在全部乘子之后生效，避免暴击/易伤突破 2.5%。
+    if (source.startsWith('sect:') && e.boss) damage = Math.min(damage, e.maxHp * 0.025);
     if (this.tribulation) {
       if (!this.tribulationVulnerable) return;
       damage = Math.min(
@@ -2743,6 +2837,7 @@ export class Game {
     e.flash = 0.12;
     this.damageDealt += actual;
     this.damageBySource[source] = (this.damageBySource[source] || 0) + actual;
+    onSectArtAfterEnemyHit(this, e, actual, crit, source, this.#sectArtOps);
     if (this.effects.length < 100) {
       const text = `${formatNumber(Math.ceil(damage))}${crit ? '!' : ''}`;
       const color = crit ? '#f8db88' : '#e5edce';
@@ -2753,6 +2848,7 @@ export class Game {
     if (e.hp <= 0) {
       e.dead = true;
       this.enemyDeath(e, true);
+      onSectArtEnemyKill(this, e);
       if (e.deathMiasma !== undefined)
         this.zone(
           e.x,
@@ -2920,6 +3016,14 @@ export class Game {
       }
     }
   }
+  #resetSectArt() {
+    if (!this.sectArt) return;
+    this.sectArt.activeLeft = 0;
+    this.sectArt.shield = 0;
+    this.sectArt.targets = [];
+    this.sectArt.stacks = 0;
+    this.sectArt.cooldown = this.sectArt.cooldownMax = SECT_ART_INITIAL_COOLDOWN;
+  }
   revive() {
     if (this.endless) return false;
     if (this.state !== 'lost' || this.revivesUsed >= MAX_REVIVES || this.expired) return false;
@@ -2933,6 +3037,7 @@ export class Game {
     this.burning = { life: 0, damage: 0 };
     this.player.hp = this.player.maxHp;
     this.player.invincible = 3;
+    this.#resetSectArt();
     const cleared = this.isFinalTrial
       ? this.trialBossesDefeated === TRIAL_BOSS_STAGES.length
       : this.bossSpawned && !this.boss;
@@ -2973,8 +3078,18 @@ export class Game {
   }
   hurtPlayer(damage: number, burn = false, poison = false, source = '未知伤害') {
     if (this.player.invincible > 0 || this.state !== 'playing') return;
-    const total = damage * this.stats.armor;
+    let total = damage * this.stats.armor;
     if (this.#blockComboDamage(total)) return;
+    const shielded = onSectArtPlayerHurt(this, total, this.#sectArtOps);
+    total = shielded.remainingDamage;
+    if (shielded.absorbed > 0) {
+      this.#effect(this.player.x, this.player.y, 0.35, 45, '#e2c286', 'pulse');
+      if (total <= 0) {
+        this.player.invincible = 0.5;
+        this.onEvent('hurt');
+        return;
+      }
+    }
     const burning = burn && this.burning.life <= 0 ? total * 0.2 : 0;
     if (burning > 0) this.burning = { life: ENEMY_CONTROL.burn, damage: burning };
     const before = this.player.hp;
@@ -3115,6 +3230,7 @@ export class Game {
         if (increase >= 0) this.heal(increase);
         else this.player.hp *= this.player.maxHp / oldMax;
       }
+      syncSectArtUnlock(this, true);
     }
     if (c.type === 'heal') {
       this.heal(this.player.maxHp * (this.isFinalTrial ? 0.15 : 0.4));

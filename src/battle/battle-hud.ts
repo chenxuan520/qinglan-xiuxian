@@ -299,6 +299,7 @@ export class BattleHud {
       this.compact,
       game.weapons.map((w) => [w.id, w.level, w.evolved, !!curioCombo(save, w.id)]),
       game.passives,
+      game.sectArt?.id ?? '',
     ]);
     if (loadout !== this.lastLoadout) {
       this.lastLoadout = loadout;
@@ -320,12 +321,15 @@ export class BattleHud {
           return `<div class="equipped-slot ${w.evolved ? 'evolved' : ''}" title="${t.desc}">${icon(t.id, t.color)}<div><strong>${w.evolved ? t.evolution : t.name}</strong><span>${w.evolved ? '仙器 · 觉醒' : `${['', '一', '二', '三', '四', '五', '六'][w.level]}重`}<i>${'·'.repeat(w.level)}</i></span></div></div>`;
         },
       ).join('');
+      const memberId = game.save.mortal.member?.id;
       document.getElementById('passive-slots')!.innerHTML = Object.entries(game.passives)
-        .map(([id, level]) =>
-          this.compact
-            ? `<span title="${passive(id).desc}" aria-label="${passive(id).name} · ${level}重">${icon(id, passive(id).color)}<b class="loadout-rank">${level}</b></span>`
-            : `<span title="${passive(id).desc}">${icon(id, passive(id).color)}${passive(id).name}<b>${level}</b></span>`,
-        )
+        .map(([id, level]) => {
+          const sect = id === memberId && game.sectArt?.id === id;
+          const meter = sect ? '<i class="sect-art-meter"></i>' : '';
+          return this.compact
+            ? `<span class="${sect ? 'sect-art-slot' : ''}" title="${passive(id).desc}" aria-label="${passive(id).name} · ${level}重">${icon(id, passive(id).color)}<b class="loadout-rank">${level}</b>${meter}</span>`
+            : `<span class="${sect ? 'sect-art-slot' : ''}" title="${passive(id).desc}">${icon(id, passive(id).color)}${passive(id).name}<b>${level}</b>${meter}</span>`;
+        })
         .join('');
       if (this.compact) {
         this.ui
@@ -336,6 +340,22 @@ export class BattleHud {
         if (passives) passives.hidden = !Object.keys(game.passives).length;
       }
     }
+    this.updateSectArtSlot(game);
     this.layout.update();
+  }
+  private updateSectArtSlot(game: Game) {
+    const el = document.querySelector<HTMLElement>('#passive-slots .sect-art-slot');
+    const art = game.sectArt;
+    if (!el || !art) return;
+    const active = art.activeLeft > 0;
+    const progress = active
+      ? 100
+      : art.cooldownMax > 0
+        ? Math.max(0, Math.min(100, (1 - art.cooldown / art.cooldownMax) * 100))
+        : 0;
+    el.dataset.sectActive = active ? 'true' : 'false';
+    el.style.boxShadow = active ? 'inset 0 0 0 1px #e5d095' : '';
+    el.dataset.sectReady = !active && art.cooldown <= 1.5 ? 'true' : 'false';
+    el.style.setProperty('--sp', `${Math.round(progress)}%`);
   }
 }
