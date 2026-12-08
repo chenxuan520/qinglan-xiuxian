@@ -244,11 +244,11 @@ test('明镜破绽只提升非 sect: 来源命中', () => {
   assert.ok(bh - boosted.hp > sh - skipped.hp, '普通来源应被提升为暴击，sect: 来源不应');
 });
 
-test('纳灵收势跳过假影与 420 射程外目标', () => {
+test('纳灵收势跳过假影与 560 射程外目标', () => {
   const g = makeGame('magnet', 10);
   const illusion = boss(g, 50);
   illusion.illusionOf = 1;
-  const far = boss(g, 500);
+  const far = boss(g, 600);
   const near = boss(g, 120);
   start(g);
   const ih = illusion.hp,
@@ -391,15 +391,17 @@ test('validSectArtState 拒绝非法结构与天劫快照', () => {
   assert.equal(validSectArtState({ ...art, activeLeft: art.duration + 1 }, false), false);
   assert.equal(validSectArtState({ ...art, tickTimer: 99 }, false), false);
   assert.equal(validSectArtState({ ...art, duration: 3 }, false), false);
+  assert.equal(validSectArtState({ ...art, radius: 500 }, false), true);
+  assert.equal(validSectArtState({ ...art, radius: 501 }, false), false);
   assert.equal(validSectArtState({ ...art, radius: 999 }, false), false);
   assert.equal(validSectArtState({ ...art, activeLeft: 0, targets: [1] }, false), false);
   assert.equal(validSectArtState({ ...art, activeLeft: 0, targets: [] }, false), true);
   assert.ok(sectArtBasePower(g) > 0);
 });
 
-test('索敌类首轮 radius 310 与运转中阶数变化都能通过快照校验', () => {
+test('索敌类首轮 radius 460 与运转中阶数变化都能通过快照校验', () => {
   const crit = makeGame('crit', 10);
-  assert.equal(crit.sectArt!.radius, 310);
+  assert.equal(crit.sectArt!.radius, 460);
   crit.pause();
   const critSnapshot = crit.snapshot();
   assert.ok(Game.restore(crit.save, critSnapshot));
@@ -524,14 +526,15 @@ test('炼魂夺魄的抽魂回血走 heal 并遵守蚀体禁疗', () => {
   assert.ok(heals > 0, '炼魂应调用 heal');
 });
 
-test('周天 aura 半径不随面积词条放大，固定为 160', () => {
+test('周天 aura 半径按面积词条缩放但封顶 360', () => {
   const g = makeGame('haste', 10);
   g.passives.area = 5;
   start(g);
-  assert.equal(g.sectArt!.radius, 160);
+  assert.ok(g.sectArt!.radius > 300, `半径 ${g.sectArt!.radius} 应随面积放大`);
+  assert.ok(g.sectArt!.radius <= 360, `半径 ${g.sectArt!.radius} 超过 360 上限`);
 });
 
-test('紫气收势只打 310 内血量最高的目标', () => {
+test('紫气收势只打 460 内血量最高的目标', () => {
   const g = makeGame('spirit', 10);
   const low = boss(g, 100);
   const high = boss(g, 200);
@@ -547,7 +550,7 @@ test('紫气收势只打 310 内血量最高的目标', () => {
 
   const outside = makeGame('spirit', 10);
   const near = boss(outside, 100);
-  const far = boss(outside, 400);
+  const far = boss(outside, 500);
   near.hp = near.maxHp = 1e9;
   far.hp = far.maxHp = 2e9;
   start(outside);
@@ -555,13 +558,13 @@ test('紫气收势只打 310 内血量最高的目标', () => {
     nearHp = near.hp;
   outside.sectArt!.activeLeft = 0.001;
   outside.update(0.02);
-  assert.equal(far.hp, farHp, '310 外目标不应被收势选中');
-  assert.ok(near.hp < nearHp, '310 内目标应结算');
+  assert.equal(far.hp, farHp, '460 外目标不应被收势选中');
+  assert.ok(near.hp < nearHp, '460 内目标应结算');
 });
 
-test('周天运转按 300 内随机目标落星，而非固定最近', () => {
+test('周天运转按 460 内随机目标落星，而非固定最近', () => {
   const g = makeGame('haste', 10);
-  const far = boss(g, 250);
+  const far = boss(g, 300);
   const near = boss(g, 100);
   g.random = () => 0;
   start(g);
@@ -589,19 +592,19 @@ test('逆命 tick 选最近强敌，而非远处妖王优先', () => {
   assert.equal(bossFar.hp, bossHp, '远处妖王不应优先');
 });
 
-test('大庚地面落点选最近的妖王/精英，而非远处妖王', () => {
+test('大庚地面落点取玩家与最近强敌中点并限偏 140', () => {
   const g = makeGame('power', 10);
-  const elite = g.spawnEnemy(41, true, false, { x: 10, y: 0 }, 6);
+  const elite = g.spawnEnemy(41, true, false, { x: 200, y: 0 }, 6);
   elite.hp = elite.maxHp = 1e9;
   elite.speed = 0;
   elite.cooldown = 99999;
-  const bossFar = boss(g, 219);
+  const bossFar = boss(g, 270);
   start(g);
-  assert.ok(Math.abs(g.sectArt!.x - elite.x) < 1, '应落在最近精英');
-  assert.ok(Math.abs(bossFar.x - elite.x) > 1);
+  assert.ok(Math.abs(g.sectArt!.x - 100) < 1, `应落在玩家与精英中点，实际 ${g.sectArt!.x}`);
+  assert.ok(Math.abs(g.sectArt!.x - bossFar.x) > 1, '不应压到远处妖王');
 });
 
-test('纳灵按 0.35 秒节拍牵引 340 内掉落', () => {
+test('纳灵按 0.35 秒节拍牵引 520 内掉落', () => {
   const g = makeGame('magnet', 10);
   start(g);
   const drop = { x: g.player.x + 300, y: g.player.y, kind: 'xp', value: 1, pull: false } as const;
@@ -633,4 +636,76 @@ test('炼魂只在阵内斩妖叠魄；血煞自身跳伤不叠层', () => {
   assert.equal(blood.sectArt!.stacks, 0);
   onSectArtAfterEnemyHit(blood, e, 100, false, 'sword', quietOps);
   assert.equal(blood.sectArt!.stacks, 1);
+});
+
+test('地面阵按面积缩放并封顶 440', () => {
+  const g = makeGame('area', 10);
+  g.passives.area = 5;
+  start(g);
+  assert.equal(g.sectArt!.radius, 440, `实际 ${g.sectArt!.radius}`);
+});
+
+test('周天收势只打 460 内最近三敌', () => {
+  const g = makeGame('haste', 10);
+  const near = boss(g, 100);
+  const far = boss(g, 500);
+  start(g);
+  const nh = near.hp,
+    fh = far.hp;
+  g.sectArt!.activeLeft = 0.001;
+  g.update(0.02);
+  assert.ok(near.hp < nh, '460 内目标应中柱');
+  assert.equal(far.hp, fh, '460 外目标不应中柱');
+});
+
+test('血河收势沿 520×150 路径命中远处与侧向目标', () => {
+  const g = makeGame('blood', 10);
+  const near = boss(g, 100);
+  const far = boss(g, 480);
+  far.y = 60;
+  const outside = boss(g, 480);
+  outside.y = 160;
+  start(g);
+  const nh = near.hp,
+    fh = far.hp,
+    oh = outside.hp;
+  g.sectArt!.activeLeft = 0.001;
+  g.update(0.02);
+  assert.ok(near.hp < nh, '主目标应中斩');
+  assert.ok(far.hp < fh, '520 内、半宽 75 的侧向目标应中斩');
+  assert.equal(outside.hp, oh, '超出半宽的目标不应中斩');
+});
+
+test('明镜破绽不让祭坛来源暴击', () => {
+  const g = makeGame('crit', 10);
+  const e = g.spawnEnemy(1, false, false, { x: 100, y: 0 });
+  e.hp = e.maxHp = 1e9;
+  e.speed = 0;
+  e.cooldown = e.pursuitCooldown = 99999;
+  g.sectArt!.activeLeft = 1;
+  g.sectArt!.targets = [e.id];
+  g.random = () => 0;
+  const h = e.hp;
+  g.hitEnemy(e, 1000, false, 'altar');
+  assert.equal(e.hp, h - 1000, '祭坛来源不应被提升为暴击');
+});
+
+test('满 250 特效时 sect-title 与 sect-opening 不被丢弃', () => {
+  const g = makeGame('power', 10);
+  boss(g, 100);
+  for (let i = 0; i < 260; i++)
+    g.effects.push({
+      x: 0,
+      y: 0,
+      life: 1,
+      maxLife: 1,
+      radius: 0,
+      color: '#ffffff',
+      kind: 'text',
+      text: '',
+    });
+  g.sectArt!.cooldown = 0;
+  g.update(0.01);
+  assert.equal(g.effects.filter((e) => e.kind === 'sect-title').length, 1, '名号应保留');
+  assert.equal(g.effects.filter((e) => e.kind === 'sect-opening').length, 1, '起势应保留');
 });

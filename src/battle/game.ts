@@ -58,6 +58,7 @@ import {
 import { castWeapon as runCastWeapon, type WeaponCastOps } from './weapon-cast.ts';
 import {
   SECT_ART_INITIAL_COOLDOWN,
+  SECT_ART_MAGNET_PULL_RANGE,
   SECT_ART_UNLOCK_MASTERY,
   sectArtDuration as sectArtDurationFor,
 } from './sect-art-data.ts';
@@ -291,8 +292,19 @@ export class Game {
   #sectArtOps: SectArtOps = {
     effect: (x, y, life, radius, color, kind, text, x2, y2) =>
       this.#effect(x, y, life, radius, color, kind, text, x2, y2),
-    title: (text, color) =>
-      this.#effect(this.player.x, this.player.y - 72, 0.5, 0, color, 'sect-title', text),
+    title: (text, color) => {
+      const art = this.sectArt;
+      this.effects.push({
+        x: art ? art.x : this.player.x,
+        y: art ? art.y - 60 : this.player.y - 72,
+        life: 1.1,
+        maxLife: 1.1,
+        radius: 0,
+        color,
+        kind: 'sect-title',
+        text,
+      });
+    },
     heal: (amount) => this.heal(amount),
     curseBurstAllowed: (id, time) => {
       const last = this.#curseBurstAt.get(id);
@@ -1277,6 +1289,7 @@ export class Game {
     for (const e of this.effects) {
       e.life -= dt;
       if (e.kind === 'text') e.y -= dt * 28;
+      if (e.kind === 'sect-title') e.y -= dt * 18;
     }
     this.effects = this.effects.filter((e) => e.life > 0);
     this.enemies = this.enemies.filter((e) => !e.dead);
@@ -2448,7 +2461,10 @@ export class Game {
       if (magnetActive && this.time - this.#magnetPullAt >= 0.35) {
         this.#magnetPullAt = this.time;
         for (const drop of this.pickups)
-          if (distance(drop, p) <= 340 && !(this.corroded > 0 && drop.kind === 'heal'))
+          if (
+            distance(drop, p) <= SECT_ART_MAGNET_PULL_RANGE &&
+            !(this.corroded > 0 && drop.kind === 'heal')
+          )
             drop.pull = true;
       }
       const magnet = s.magnet;
@@ -2786,7 +2802,13 @@ export class Game {
     damage *= sectArtEnemyDamageBonus(this.sectArt, e.id);
     // 明镜破绽：所有玩家伤害对标记目标按 15% 概率转为真实暴击，覆盖全部法宝分支。
     const chance = sectArtCritChance(this.sectArt, e.id);
-    if (!crit && !source.startsWith('sect:') && chance > 0 && this.random() < chance) {
+    if (
+      !crit &&
+      source !== 'altar' &&
+      !source.startsWith('sect:') &&
+      chance > 0 &&
+      this.random() < chance
+    ) {
       crit = true;
       damage *= this.stats.criticalDamage;
     }
@@ -3140,7 +3162,7 @@ export class Game {
     x2?: number,
     y2?: number,
   ) {
-    if (this.effects.length < 250)
+    if (this.effects.length < 250 || kind.startsWith('sect-'))
       this.effects.push({ x, y, life, maxLife: life, radius, color, kind, text, x2, y2 });
   }
   #float(at: Point, text: string, color: string) {

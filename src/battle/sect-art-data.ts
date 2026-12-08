@@ -5,6 +5,30 @@ export const SECT_ART_PERFECT_MASTERY = 10;
 export const SECT_ART_INITIAL_COOLDOWN = 2;
 export const SECT_ART_BOSS_CAP = 0.025;
 
+/** 地面定域阵的最大半径，对齐仙器觉醒 420 px 档位。 */
+export const SECT_ART_GROUND_MAX = 440;
+/** 随身法相的最大半径。 */
+export const SECT_ART_AURA_MAX = 360;
+/** 索敌/牵连类的固定索敌半径，不吃范围词条。 */
+export const SECT_ART_TARGET_RADIUS = 460;
+/** 子招式溅射半径。 */
+export const SECT_ART_SPLASH_RADIUS = 95;
+/** 快照允许的最大半径上界。 */
+export const SECT_ART_SNAPSHOT_MAX_RADIUS = 500;
+/** 纳灵归海每 0.35 秒牵引的掉落半径。 */
+export const SECT_ART_MAGNET_PULL_RANGE = 520;
+/** 灵梭索敌与收势六梭射程。 */
+export const SECT_ART_MAGNET_STRIKE_RANGE = 560;
+/** 血河斩道收势长与判定半宽。 */
+export const SECT_ART_BLOOD_LENGTH = 520;
+export const SECT_ART_BLOOD_HALF_WIDTH = 75;
+/** 不动金身破盾/收势金波半径。 */
+export const SECT_ART_GUARD_FINISH_RADIUS = 360;
+/** 森罗骨狱受伤反爆半径。 */
+export const SECT_ART_BONE_COUNTER_RADIUS = 340;
+/** 七灾缠身暴击连锁咒爆半径。 */
+export const SECT_ART_CURSE_CHAIN_RADIUS = 110;
+
 export type SectArtPlacement = 'ground' | 'aura' | 'target';
 
 export interface SectArtDef {
@@ -24,7 +48,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '大庚剑阵',
     school: 'orthodox',
     placement: 'ground',
-    radius: 185,
+    radius: 380,
     effect: '剑丝切割阵内妖物并减速，收势合拢斩击。',
   },
   {
@@ -32,7 +56,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '星斗垂天',
     school: 'orthodox',
     placement: 'aura',
-    radius: 160,
+    radius: 300,
     effect: '运转时法宝冷却加快，星柱持续落击，收势三柱齐落。',
   },
   {
@@ -40,7 +64,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '袖里乾坤',
     school: 'orthodox',
     placement: 'ground',
-    radius: 195,
+    radius: 390,
     effect: '阵内妖物被牵引、普通敌弹变慢，收势震退。',
   },
   {
@@ -48,7 +72,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '不动金身',
     school: 'orthodox',
     placement: 'aura',
-    radius: 155,
+    radius: 300,
     effect: '开阵清散普通敌弹并震退近敌，附护体金罡。',
   },
   {
@@ -56,7 +80,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '岁木长青',
     school: 'orthodox',
     placement: 'aura',
-    radius: 155,
+    radius: 300,
     effect: '延长场上友好区域，持续回血并减速阵内妖物。',
   },
   {
@@ -64,7 +88,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '明镜照虚',
     school: 'orthodox',
     placement: 'target',
-    radius: 310,
+    radius: 460,
     effect: '标记强敌暴露破绽，镜光必暴，收势同步斩击。',
   },
   {
@@ -72,7 +96,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '纳灵归海',
     school: 'orthodox',
     placement: 'aura',
-    radius: 155,
+    radius: 300,
     effect: '牵引掉落并射出追踪灵梭，收势环身齐射。',
   },
   {
@@ -80,7 +104,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '紫气东来',
     school: 'orthodox',
     placement: 'target',
-    radius: 310,
+    radius: 460,
     effect: '运转时灵气获取提高，紫雷持续劈击强敌。',
   },
   {
@@ -88,7 +112,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '血河斩道',
     school: 'demonic',
     placement: 'aura',
-    radius: 150,
+    radius: 290,
     effect: '血纹绕身持续扫击，煞意叠满后收势重斩。',
   },
   {
@@ -96,7 +120,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '天魔乱舞',
     school: 'demonic',
     placement: 'aura',
-    radius: 150,
+    radius: 290,
     effect: '运转时移速与法宝冷却加快，魔焰气刃环身。',
   },
   {
@@ -104,7 +128,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '九幽黄泉',
     school: 'demonic',
     placement: 'ground',
-    radius: 185,
+    radius: 380,
     effect: '冥寒法域持续侵蚀减速，收势引爆寒潮。',
   },
   {
@@ -112,7 +136,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '森罗骨狱',
     school: 'demonic',
     placement: 'aura',
-    radius: 150,
+    radius: 290,
     effect: '骨矛环身穿刺，受伤时反爆骨狱，收势齐发。',
   },
   {
@@ -120,7 +144,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '炼魂夺魄',
     school: 'demonic',
     placement: 'ground',
-    radius: 180,
+    radius: 370,
     effect: '魂丝抽取阵内妖物并回血，斩妖叠魄后收势引爆。',
   },
   {
@@ -128,7 +152,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '七灾缠身',
     school: 'demonic',
     placement: 'target',
-    radius: 310,
+    radius: 460,
     effect: '刻下灾印易伤，暴击引爆连锁咒伤，收势坍缩。',
   },
   {
@@ -136,7 +160,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '铁索拘魂',
     school: 'demonic',
     placement: 'target',
-    radius: 310,
+    radius: 460,
     effect: '魂链连敌减速并传导伤害，收势崩断震荡。',
   },
   {
@@ -144,7 +168,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '逆命争天',
     school: 'demonic',
     placement: 'aura',
-    radius: 150,
+    radius: 290,
     effect: '运转时伤害提高，低血护心减伤，逆命雷刃落击。',
   },
 ];

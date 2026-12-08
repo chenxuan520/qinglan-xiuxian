@@ -4,9 +4,20 @@ import { effectiveMasteryLevel } from '../town/mortal.ts';
 import type { Enemy, Point, Shot, Zone } from './game-types.ts';
 import {
   SECT_ARTS,
+  SECT_ART_AURA_MAX,
+  SECT_ART_BLOOD_HALF_WIDTH,
+  SECT_ART_BLOOD_LENGTH,
+  SECT_ART_BONE_COUNTER_RADIUS,
   SECT_ART_BOSS_CAP,
+  SECT_ART_CURSE_CHAIN_RADIUS,
+  SECT_ART_GROUND_MAX,
+  SECT_ART_GUARD_FINISH_RADIUS,
   SECT_ART_INITIAL_COOLDOWN,
+  SECT_ART_MAGNET_STRIKE_RANGE,
   SECT_ART_PERFECT_MASTERY,
+  SECT_ART_SNAPSHOT_MAX_RADIUS,
+  SECT_ART_SPLASH_RADIUS,
+  SECT_ART_TARGET_RADIUS,
   SECT_ART_UNLOCK_MASTERY,
   sectArtCooldown,
   sectArtDuration,
@@ -219,13 +230,25 @@ function areaHit(
 
 function placeArt(host: SectArtHost, art: SectArtState): void {
   const def = sectArtInfo(art.id)!;
-  const scale = Math.min(1.25, Math.sqrt(Math.max(0.2, host.stats.area)));
-  art.radius = def.placement === 'ground' ? Math.min(250, def.radius * scale) : def.radius;
+  const scale = Math.min(1.18, Math.sqrt(Math.max(0.2, host.stats.area)));
   if (def.placement === 'ground') {
-    const target = nearestStrong(host, host.player, 220);
-    art.x = target ? target.x : host.player.x;
-    art.y = target ? target.y : host.player.y;
+    art.radius = Math.min(SECT_ART_GROUND_MAX, def.radius * scale);
+    // 落点取玩家指向最近强敌的中点，且距玩家偏移不超过 140px，保证大阵同时包住玩家与目标。
+    const target = nearestStrong(host, host.player, 280);
+    if (target) {
+      const dx = target.x - host.player.x;
+      const dy = target.y - host.player.y;
+      const d = Math.hypot(dx, dy) || 1;
+      const offset = Math.min(140, d / 2);
+      art.x = host.player.x + (dx / d) * offset;
+      art.y = host.player.y + (dy / d) * offset;
+    } else {
+      art.x = host.player.x;
+      art.y = host.player.y;
+    }
   } else {
+    art.radius =
+      def.placement === 'aura' ? Math.min(SECT_ART_AURA_MAX, def.radius * scale) : def.radius;
     art.x = host.player.x;
     art.y = host.player.y;
   }
@@ -250,11 +273,15 @@ function startArt(host: SectArtHost, ops: SectArtOps): void {
     art.y = host.player.y;
   }
   if (art.id === 'crit' || art.id === 'curse') {
-    art.targets = strongTargets(host, host.player, 310, art.id === 'curse' ? 8 : 3).map(
-      (e) => e.id,
-    );
+    art.targets = strongTargets(
+      host,
+      host.player,
+      SECT_ART_TARGET_RADIUS,
+      art.id === 'curse' ? 8 : 3,
+    ).map((e) => e.id);
   }
-  if (art.id === 'soul') art.targets = strongTargets(host, host.player, 310, 3).map((e) => e.id);
+  if (art.id === 'soul')
+    art.targets = strongTargets(host, host.player, SECT_ART_TARGET_RADIUS, 3).map((e) => e.id);
   if (art.id === 'guard') {
     art.shield = host.player.maxHp * 0.08;
     art.shieldMax = art.shield;
@@ -278,6 +305,7 @@ function startArt(host: SectArtHost, ops: SectArtOps): void {
   if (art.id === 'haste' || art.id === 'frenzy' || art.id === 'forbidden' || art.id === 'power') {
     // 运转类没有开场爆发，仅给出阵。
   }
+  ops.effect(art.x, art.y, 0.45, art.radius, def.color, 'sect-opening');
   ops.title(def.name, def.color);
   host.onEvent('sectArt');
 }
@@ -289,7 +317,7 @@ function launchShuttle(
   ignoreCap = false,
 ): boolean {
   if (!ignoreCap && art.stacks >= 14) return false;
-  const target = nearest(host, host.player, 420);
+  const target = nearest(host, host.player, SECT_ART_MAGNET_STRIKE_RANGE);
   if (!target) return false;
   art.stacks++;
   ops.effect(
@@ -298,7 +326,7 @@ function launchShuttle(
     0.18,
     0,
     art.id === 'magnet' ? '#bfe6d2' : '#e8d69c',
-    'sect-beam',
+    'sect-shuttle',
     undefined,
     target.x,
     target.y,
@@ -318,13 +346,13 @@ function tickArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void {
       break;
     case 'haste': {
       const pool = living(host).filter(
-        (e) => e.illusionOf === undefined && distance(e, host.player) <= 300,
+        (e) => e.illusionOf === undefined && distance(e, host.player) <= SECT_ART_TARGET_RADIUS,
       );
       const target = pool.length ? pool[Math.floor(host.random() * pool.length)] : undefined;
       if (target) {
         hit(host, target, base * 0.75, false, art);
-        areaHit(host, target, 55, base * 0.75, art, new Set([target.id]));
-        ops.effect(target.x, target.y, 0.35, 55, def.color, 'pulse');
+        areaHit(host, target, SECT_ART_SPLASH_RADIUS, base * 0.75, art, new Set([target.id]));
+        ops.effect(target.x, target.y, 0.4, SECT_ART_SPLASH_RADIUS, def.color, 'sect-starbeam');
       }
       break;
     }
@@ -351,7 +379,7 @@ function tickArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void {
           0.18,
           0,
           def.color,
-          'sect-beam',
+          'sect-mirror',
           undefined,
           e.x,
           e.y,
@@ -363,11 +391,11 @@ function tickArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void {
       launchShuttle(host, art, ops);
       break;
     case 'spirit': {
-      const target = strongTargets(host, host.player, 310, 1)[0];
+      const target = strongTargets(host, host.player, SECT_ART_TARGET_RADIUS, 1)[0];
       if (target) {
         hit(host, target, base * 0.9, false, art);
-        areaHit(host, target, 55, base * 0.9, art, new Set([target.id]));
-        ops.effect(target.x, target.y, 0.3, 55, def.color, 'lightning');
+        areaHit(host, target, SECT_ART_SPLASH_RADIUS, base * 0.9, art, new Set([target.id]));
+        ops.effect(target.x, target.y, 0.4, SECT_ART_SPLASH_RADIUS, def.color, 'sect-thunder');
       }
       break;
     }
@@ -398,7 +426,7 @@ function tickArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void {
           0.2,
           0,
           def.color,
-          'sect-beam',
+          'sect-spear',
           undefined,
           e.x,
           e.y,
@@ -424,7 +452,7 @@ function tickArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void {
       const target = nearestStrong(host, host.player, 620);
       if (target) {
         hit(host, target, base * 0.8, false, art);
-        ops.effect(target.x, target.y, 0.3, 0, def.color, 'lightning');
+        ops.effect(target.x, target.y, 0.4, 0, def.color, 'sect-thunder');
       }
       break;
     }
@@ -439,12 +467,12 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
   switch (art.id) {
     case 'power':
       areaHit(host, art, art.radius, base * 2.6, art);
-      ops.effect(art.x, art.y, 0.5, art.radius, def.color, 'pulse');
+      ops.effect(art.x, art.y, 0.5, art.radius, def.color, 'sect-finisher', art.id);
       break;
     case 'haste':
-      for (const e of nearestByDistance(host, host.player, 3)) {
+      for (const e of nearestByDistance(host, host.player, 3, SECT_ART_TARGET_RADIUS)) {
         hit(host, e, base * 1.6, false, art);
-        ops.effect(e.x, e.y, 0.35, 55, def.color, 'pulse');
+        ops.effect(e.x, e.y, 0.4, SECT_ART_SPLASH_RADIUS, def.color, 'sect-starbeam');
       }
       break;
     case 'area': {
@@ -455,16 +483,24 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
           e.x += ((e.x - art.x) / d) * 30;
           e.y += ((e.y - art.y) / d) * 30;
         }
-      ops.effect(art.x, art.y, 0.45, art.radius, def.color, 'pulse');
+      ops.effect(art.x, art.y, 0.45, art.radius, def.color, 'sect-finisher', art.id);
       break;
     }
     case 'guard':
-      areaHit(host, host.player, 175, base * 2.0, art);
-      ops.effect(host.player.x, host.player.y, 0.5, 175, def.color, 'pulse');
+      areaHit(host, host.player, SECT_ART_GUARD_FINISH_RADIUS, base * 2.0, art);
+      ops.effect(
+        host.player.x,
+        host.player.y,
+        0.5,
+        SECT_ART_GUARD_FINISH_RADIUS,
+        def.color,
+        'sect-finisher',
+        art.id,
+      );
       break;
     case 'duration':
       areaHit(host, art, art.radius, base * 1.4, art);
-      ops.effect(host.player.x, host.player.y, 0.5, art.radius, def.color, 'pulse');
+      ops.effect(host.player.x, host.player.y, 0.5, art.radius, def.color, 'sect-finisher', art.id);
       break;
     case 'crit':
       for (const e of targetsAlive(host, art)) {
@@ -474,7 +510,7 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
           0.3,
           0,
           def.color,
-          'sect-beam',
+          'sect-mirror',
           undefined,
           e.x,
           e.y,
@@ -483,7 +519,7 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
       }
       break;
     case 'magnet': {
-      const targets = nearestByDistance(host, host.player, 6, 420);
+      const targets = nearestByDistance(host, host.player, 6, SECT_ART_MAGNET_STRIKE_RANGE);
       for (const e of targets) {
         ops.effect(
           host.player.x,
@@ -491,7 +527,7 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
           0.2,
           0,
           def.color,
-          'sect-beam',
+          'sect-shuttle',
           undefined,
           e.x,
           e.y,
@@ -501,43 +537,48 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
       break;
     }
     case 'spirit': {
-      const target = highestHp(host, host.player, 310);
+      const target = highestHp(host, host.player, SECT_ART_TARGET_RADIUS);
       if (target) {
         const each = target.boss
           ? (target.maxHp * SECT_ART_BOSS_CAP) / 3 / Math.max(1, host.stats.eliteDamage)
           : base;
         for (let i = 0; i < 3; i++) {
           host.hitEnemy(target, Math.min(base, each), false, `sect:${art.id}`);
-          ops.effect(target.x, target.y, 0.3, 0, def.color, 'lightning');
+          ops.effect(target.x, target.y, 0.4, SECT_ART_SPLASH_RADIUS, def.color, 'sect-thunder');
         }
       }
       break;
     }
     case 'blood': {
-      const target = strongTargets(host, host.player, 340, 1)[0] ?? nearest(host, host.player, 340);
+      const target =
+        strongTargets(host, host.player, SECT_ART_BLOOD_LENGTH, 1)[0] ??
+        nearest(host, host.player, SECT_ART_BLOOD_LENGTH);
       if (target) {
         art.angle = Math.atan2(target.y - host.player.y, target.x - host.player.x);
         const dir = { x: Math.cos(art.angle), y: Math.sin(art.angle) };
         const end = {
-          x: host.player.x + dir.x * 340,
-          y: host.player.y + dir.y * 340,
+          x: host.player.x + dir.x * SECT_ART_BLOOD_LENGTH,
+          y: host.player.y + dir.y * SECT_ART_BLOOD_LENGTH,
         };
         for (const e of living(host)) {
           const t = Math.max(
             0,
-            Math.min(340, (e.x - host.player.x) * dir.x + (e.y - host.player.y) * dir.y),
+            Math.min(
+              SECT_ART_BLOOD_LENGTH,
+              (e.x - host.player.x) * dir.x + (e.y - host.player.y) * dir.y,
+            ),
           );
           const closest = { x: host.player.x + dir.x * t, y: host.player.y + dir.y * t };
-          if (distance(e, closest) <= 43 + e.radius)
+          if (distance(e, closest) <= SECT_ART_BLOOD_HALF_WIDTH + e.radius)
             hit(host, e, base * 2.0 * (1 + art.stacks * 0.03), false, art);
         }
         ops.effect(
           host.player.x,
           host.player.y,
-          0.4,
-          86,
+          0.45,
+          SECT_ART_BLOOD_HALF_WIDTH,
           def.color,
-          'sect-beam',
+          'sect-slash',
           undefined,
           end.x,
           end.y,
@@ -547,13 +588,13 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
     }
     case 'frenzy':
       areaHit(host, art, art.radius, base * 1.8, art);
-      ops.effect(host.player.x, host.player.y, 0.5, art.radius, def.color, 'pulse');
+      ops.effect(host.player.x, host.player.y, 0.5, art.radius, def.color, 'sect-finisher', art.id);
       break;
     case 'abyss':
       areaHit(host, art, art.radius, base * 2.3, art);
       for (const e of living(host))
         if (within(e, art, art.radius + e.radius)) e.slow = Math.max(e.slow, 1.8);
-      ops.effect(art.x, art.y, 0.5, art.radius, def.color, 'pulse');
+      ops.effect(art.x, art.y, 0.5, art.radius, def.color, 'sect-finisher', art.id);
       break;
     case 'bone':
       if (!art.countered) {
@@ -565,7 +606,7 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
             0.2,
             0,
             def.color,
-            'sect-beam',
+            'sect-spear',
             undefined,
             e.x,
             e.y,
@@ -575,19 +616,25 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
       break;
     case 'devour':
       areaHit(host, art, art.radius, base * 1.8 * (1 + art.stacks * 0.05), art);
-      ops.effect(art.x, art.y, 0.5, art.radius, def.color, 'pulse');
+      ops.effect(art.x, art.y, 0.5, art.radius, def.color, 'sect-finisher', art.id);
       break;
     case 'curse':
-      for (const e of targetsAlive(host, art)) hit(host, e, base * 1.6, false, art);
+      for (const e of targetsAlive(host, art)) {
+        hit(host, e, base * 1.6, false, art);
+        ops.effect(e.x, e.y, 0.45, SECT_ART_CURSE_CHAIN_RADIUS, def.color, 'sect-finisher', art.id);
+      }
       break;
     case 'soul':
-      for (const e of targetsAlive(host, art)) hit(host, e, base * 1.8, false, art);
+      for (const e of targetsAlive(host, art)) {
+        hit(host, e, base * 1.8, false, art);
+        ops.effect(e.x, e.y, 0.45, e.radius + 24, def.color, 'sect-finisher', art.id);
+      }
       break;
     case 'forbidden': {
       const target = highestHp(host, host.player, 620);
       if (target) {
         hit(host, target, base * 2.4, false, art);
-        ops.effect(target.x, target.y, 0.4, 0, def.color, 'lightning');
+        ops.effect(target.x, target.y, 0.4, 0, def.color, 'sect-thunder');
       }
       break;
     }
@@ -610,9 +657,12 @@ export function updateSectArt(host: SectArtHost, dt: number, ops: SectArtOps): v
       art.targets.length === 0 &&
       (art.id === 'crit' || art.id === 'curse' || art.id === 'soul')
     ) {
-      art.targets = strongTargets(host, host.player, 310, art.id === 'curse' ? 8 : 3).map(
-        (e) => e.id,
-      );
+      art.targets = strongTargets(
+        host,
+        host.player,
+        SECT_ART_TARGET_RADIUS,
+        art.id === 'curse' ? 8 : 3,
+      ).map((e) => e.id);
     }
     art.tickTimer += dt;
     const interval = tickInterval(art);
@@ -719,9 +769,17 @@ export function onSectArtAfterEnemyHit(
   ) {
     const base = sectArtBasePower(host) * 0.65;
     for (const e of living(host))
-      if (e.id !== enemy.id && distance(e, enemy) <= 68 + e.radius)
+      if (e.id !== enemy.id && distance(e, enemy) <= SECT_ART_CURSE_CHAIN_RADIUS + e.radius)
         host.hitEnemy(e, base, false, 'sect:curse');
-    ops.effect(enemy.x, enemy.y, 0.3, 68, sectArtInfo(art.id)!.color, 'pulse');
+    ops.effect(
+      enemy.x,
+      enemy.y,
+      0.35,
+      SECT_ART_CURSE_CHAIN_RADIUS,
+      sectArtInfo(art.id)!.color,
+      'sect-finisher',
+      art.id,
+    );
   }
 }
 
@@ -763,8 +821,17 @@ export function onSectArtPlayerHurt(
     art.countered = true;
     const base = sectArtBasePower(host);
     for (const e of living(host))
-      if (distance(e, host.player) <= 190 + e.radius) hit(host, e, base * 2.2, false, art);
-    ops.effect(host.player.x, host.player.y, 0.45, 190, sectArtInfo(art.id)!.color, 'pulse');
+      if (distance(e, host.player) <= SECT_ART_BONE_COUNTER_RADIUS + e.radius)
+        hit(host, e, base * 2.2, false, art);
+    ops.effect(
+      host.player.x,
+      host.player.y,
+      0.5,
+      SECT_ART_BONE_COUNTER_RADIUS,
+      sectArtInfo(art.id)!.color,
+      'sect-finisher',
+      art.id,
+    );
   }
   return { remainingDamage: damage, absorbed: 0 };
 }
@@ -803,7 +870,8 @@ export function validSectArtState(value: unknown, tribulation: boolean): boolean
   if ((art.activeLeft as number) <= 0 && art.targets.length) return false;
   if (art.activeLeft! > art.duration!) return false;
   if (art.duration !== 4 && art.duration !== 5) return false;
-  if ((art.radius as number) <= 0 || (art.radius as number) > 310) return false;
+  if ((art.radius as number) <= 0 || (art.radius as number) > SECT_ART_SNAPSHOT_MAX_RADIUS)
+    return false;
   if ((art.cooldown as number) > 25 || (art.cooldownMax as number) > 25) return false;
   if ((art.tickTimer as number) > 2) return false;
   if ((art.shield as number) > (art.shieldMax as number)) return false;

@@ -3,6 +3,7 @@ import { sectArtInfo, SECT_ART_PERFECT_MASTERY } from './sect-art-data.ts';
 import type { SectArtState } from './sect-art-runtime.ts';
 
 const TAU = Math.PI * 2;
+const PERFECT = SECT_ART_PERFECT_MASTERY;
 
 function hexAlpha(hex: string, alpha: number): string {
   const value = hex.replace('#', '');
@@ -28,6 +29,29 @@ function ring(
   c.stroke();
 }
 
+/** 双笔触亮核：外光晕 + 锐利主线，全部用 lighter 合成，不触碰 shadowBlur。 */
+function glowStroke(
+  c: CanvasRenderingContext2D,
+  path: () => void,
+  color: string,
+  width: number,
+  alpha: number,
+  core = '#fff8de',
+) {
+  c.lineJoin = 'round';
+  c.lineCap = 'round';
+  c.globalCompositeOperation = 'lighter';
+  c.strokeStyle = hexAlpha(color, Math.min(1, alpha * 0.34));
+  c.lineWidth = width * 2.8;
+  path();
+  c.stroke();
+  c.strokeStyle = hexAlpha(core, Math.min(1, alpha * 0.88));
+  c.lineWidth = width;
+  path();
+  c.stroke();
+  c.globalCompositeOperation = 'source-over';
+}
+
 function expand(art: SectArtState): number {
   return Math.min(1, Math.max(0, (art.duration - art.activeLeft) / 0.35));
 }
@@ -40,57 +64,313 @@ function bagua(
   color: string,
   rot: number,
   alpha = 0.6,
+  arm = 6,
+  gap = 4,
 ) {
   c.strokeStyle = hexAlpha(color, alpha);
-  c.lineWidth = 1.1;
+  c.lineWidth = 1.6;
   for (let i = 0; i < 8; i++) {
     const a = rot + (i / 8) * TAU;
-    const cx = x + Math.cos(a) * r,
-      cy = y + Math.sin(a) * r;
     c.save();
-    c.translate(cx, cy);
+    c.translate(x + Math.cos(a) * r, y + Math.sin(a) * r);
     c.rotate(a);
     const solid = i % 3 === 0 ? 3 : 2;
     for (let k = 0; k < solid; k++) {
-      const off = (k - (solid - 1) / 2) * 4;
+      const off = (k - (solid - 1) / 2) * gap;
       c.beginPath();
-      c.moveTo(-6, off);
-      c.lineTo(6, off);
+      c.moveTo(-arm, off);
+      c.lineTo(arm, off);
       c.stroke();
     }
     c.restore();
   }
-  ring(c, x, y, r * 1.12, color, 1, alpha * 0.7);
+  ring(c, x, y, r * 1.12, color, 1.4, alpha * 0.8);
 }
 
-function lotus(
+function taiji(
+  c: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  color: string,
+  rot: number,
+  alpha = 0.7,
+) {
+  c.save();
+  c.translate(x, y);
+  c.rotate(rot);
+  c.strokeStyle = hexAlpha(color, alpha);
+  c.lineWidth = 1.8;
+  c.beginPath();
+  c.arc(0, 0, r, 0, TAU);
+  c.stroke();
+  c.beginPath();
+  c.arc(0, -r / 2, r / 2, -Math.PI / 2, Math.PI / 2, false);
+  c.arc(0, r / 2, r / 2, -Math.PI / 2, Math.PI / 2, true);
+  c.stroke();
+  c.fillStyle = hexAlpha(color, alpha * 0.85);
+  c.beginPath();
+  c.arc(0, -r / 2, r * 0.11, 0, TAU);
+  c.fill();
+  c.beginPath();
+  c.arc(0, r / 2, r * 0.11, 0, TAU);
+  c.stroke();
+  c.restore();
+}
+
+function petals(
   c: CanvasRenderingContext2D,
   x: number,
   y: number,
   r: number,
   color: string,
   count: number,
-  alpha = 0.55,
+  alpha: number,
+  petalW: number,
+  petalL: number,
+  rot = 0,
+) {
+  for (let i = 0; i < count; i++) {
+    const a = rot + (i / count) * TAU;
+    c.save();
+    c.translate(x + Math.cos(a) * r * 0.3, y + Math.sin(a) * r * 0.3);
+    c.rotate(a);
+    glowStroke(
+      c,
+      () => {
+        c.beginPath();
+        c.moveTo(0, 0);
+        c.quadraticCurveTo(petalL * 0.5, -petalW, petalL, 0);
+        c.quadraticCurveTo(petalL * 0.5, petalW, 0, 0);
+      },
+      color,
+      1.4,
+      alpha,
+    );
+    c.restore();
+  }
+}
+
+function swordPost(
+  c: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  color: string,
+) {
+  const nx = -dy,
+    ny = dx;
+  const tipX = x + dx * 42,
+    tipY = y + dy * 42;
+  const baseX = x - dx * 18,
+    baseY = y - dy * 18;
+  c.fillStyle = hexAlpha(color, 0.92);
+  c.beginPath();
+  c.moveTo(tipX, tipY);
+  c.lineTo(x + nx * 7, y + ny * 7);
+  c.lineTo(baseX + nx * 4, baseY + ny * 4);
+  c.lineTo(baseX - nx * 4, baseY - ny * 4);
+  c.lineTo(x - nx * 7, y - ny * 7);
+  c.closePath();
+  c.fill();
+  glowStroke(
+    c,
+    () => {
+      c.beginPath();
+      c.moveTo(baseX, baseY);
+      c.lineTo(tipX, tipY);
+    },
+    '#fff8de',
+    1.6,
+    0.9,
+  );
+  c.strokeStyle = hexAlpha('#f2e3a6', 0.9);
+  c.lineWidth = 3;
+  c.beginPath();
+  c.moveTo(x + nx * 16, y + ny * 16);
+  c.lineTo(x - nx * 16, y - ny * 16);
+  c.stroke();
+}
+
+function sparkle(
+  c: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  color: string,
+  alpha: number,
+) {
+  c.globalCompositeOperation = 'lighter';
+  c.strokeStyle = hexAlpha(color, alpha);
+  c.lineWidth = 1.4;
+  c.beginPath();
+  c.moveTo(x - size, y);
+  c.lineTo(x + size, y);
+  c.moveTo(x, y - size);
+  c.lineTo(x, y + size);
+  c.moveTo(x - size * 0.5, y - size * 0.5);
+  c.lineTo(x + size * 0.5, y + size * 0.5);
+  c.moveTo(x + size * 0.5, y - size * 0.5);
+  c.lineTo(x - size * 0.5, y + size * 0.5);
+  c.stroke();
+  c.fillStyle = hexAlpha('#fff8e6', alpha);
+  c.beginPath();
+  c.arc(x, y, size * 0.26, 0, TAU);
+  c.fill();
+  c.globalCompositeOperation = 'source-over';
+}
+
+function chainLinks(
+  c: CanvasRenderingContext2D,
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+  color: string,
+  alpha: number,
+) {
+  const dx = x2 - x1,
+    dy = y2 - y1;
+  const len = Math.hypot(dx, dy);
+  const ang = Math.atan2(dy, dx);
+  glowStroke(
+    c,
+    () => {
+      c.beginPath();
+      c.moveTo(x1, y1);
+      c.lineTo(x2, y2);
+    },
+    color,
+    1,
+    alpha * 0.5,
+  );
+  const step = 18;
+  const n = Math.max(1, Math.floor(len / step));
+  c.strokeStyle = hexAlpha(color, alpha);
+  c.lineWidth = 1.3;
+  for (let i = 0; i < n; i++) {
+    const t = (i + 0.5) / n;
+    c.save();
+    c.translate(x1 + dx * t, y1 + dy * t);
+    c.rotate(ang);
+    c.beginPath();
+    c.ellipse(0, 0, step * 0.42, step * 0.22, 0, 0, TAU);
+    c.stroke();
+    c.restore();
+  }
+}
+
+function octagon(
+  c: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  rot: number,
+  color: string,
+  alpha: number,
 ) {
   c.strokeStyle = hexAlpha(color, alpha);
-  c.lineWidth = 1;
+  c.lineWidth = 1.6;
+  c.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = rot + (i / 8) * TAU;
+    const px = x + Math.cos(a) * r,
+      py = y + Math.sin(a) * r;
+    if (i === 0) c.moveTo(px, py);
+    else c.lineTo(px, py);
+  }
+  c.closePath();
+  c.stroke();
+}
+
+function starPlatform(
+  c: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  color: string,
+  rot: number,
+  upgrade: boolean,
+) {
+  const rx = upgrade ? 82 : 70,
+    ry = upgrade ? 32 : 27;
+  glowStroke(
+    c,
+    () => {
+      c.beginPath();
+      c.ellipse(x, y, rx, ry, 0, 0, TAU);
+    },
+    color,
+    1.6,
+    0.7,
+  );
+  const count = upgrade ? 8 : 4;
   for (let i = 0; i < count; i++) {
-    const a = (i / count) * TAU;
+    const a = rot + (i / count) * TAU;
+    const px = x + Math.cos(a) * rx * 0.86,
+      py = y + Math.sin(a) * ry * 0.86;
+    c.fillStyle = hexAlpha(color, 0.9);
     c.beginPath();
-    c.ellipse(
-      x + Math.cos(a) * r * 0.62,
-      y + Math.sin(a) * r * 0.62,
-      r * 0.24,
-      r * 0.09,
-      a,
-      0,
-      TAU,
+    c.moveTo(px, py - 7);
+    c.lineTo(px + 5, py);
+    c.lineTo(px, py + 7);
+    c.lineTo(px - 5, py);
+    c.closePath();
+    c.fill();
+    glowStroke(
+      c,
+      () => {
+        c.beginPath();
+        c.moveTo(px, py - 8);
+        c.lineTo(px, py - 78);
+      },
+      color,
+      1,
+      0.4,
     );
+  }
+  // 云纹
+  for (let i = 0; i < (upgrade ? 6 : 4); i++) {
+    const a = rot * 0.5 + (i / (upgrade ? 6 : 4)) * TAU;
+    const px = x + Math.cos(a) * rx * 0.5,
+      py = y + Math.sin(a) * ry * 0.5;
+    c.strokeStyle = hexAlpha(color, 0.45);
+    c.lineWidth = 1;
+    c.beginPath();
+    c.arc(px, py, 12, 0, Math.PI * 1.4);
     c.stroke();
   }
 }
 
-function flameRing(
+function cracks(
+  c: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  r: number,
+  color: string,
+  count: number,
+  alpha: number,
+) {
+  for (let i = 0; i < count; i++) {
+    const a = (i / count) * TAU;
+    const zig = Math.sin(i * 2.7) * 0.14;
+    glowStroke(
+      c,
+      () => {
+        c.beginPath();
+        c.moveTo(x + Math.cos(a) * r * 0.22, y + Math.sin(a) * r * 0.22);
+        c.lineTo(x + Math.cos(a + zig) * r * 0.58, y + Math.sin(a + zig) * r * 0.58);
+        c.lineTo(x + Math.cos(a - zig) * r * 0.8, y + Math.sin(a - zig) * r * 0.8);
+        c.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r);
+      },
+      color,
+      1.1,
+      alpha,
+    );
+  }
+}
+
+function flameWheel(
   c: CanvasRenderingContext2D,
   x: number,
   y: number,
@@ -99,50 +379,32 @@ function flameRing(
   count: number,
   time: number,
   motion: boolean,
-  alpha = 0.5,
+  alpha: number,
 ) {
-  c.strokeStyle = hexAlpha(color, alpha);
-  c.lineWidth = 1.1;
   for (let i = 0; i < count; i++) {
-    const a = (i / count) * TAU + (motion ? Math.sin(time * 5 + i) * 0.04 : 0);
-    const x1 = x + Math.cos(a) * r * 0.5,
-      y1 = y + Math.sin(a) * r * 0.5;
-    const x2 = x + Math.cos(a + 0.08) * r,
-      y2 = y + Math.sin(a + 0.08) * r;
-    const mx = x + Math.cos(a - 0.05) * r * 0.78,
-      my = y + Math.sin(a - 0.05) * r * 0.78;
-    c.beginPath();
-    c.moveTo(x1, y1);
-    c.quadraticCurveTo(mx, my, x2, y2);
-    c.stroke();
-  }
-}
-
-function crackField(
-  c: CanvasRenderingContext2D,
-  x: number,
-  y: number,
-  r: number,
-  color: string,
-  count: number,
-  alpha = 0.55,
-) {
-  c.strokeStyle = hexAlpha(color, alpha);
-  c.lineWidth = 1;
-  for (let i = 0; i < count; i++) {
-    const a = (i / count) * TAU;
-    const mid = { x: x + Math.cos(a + 0.12) * r * 0.58, y: y + Math.sin(a + 0.12) * r * 0.58 };
-    c.beginPath();
-    c.moveTo(x + Math.cos(a) * r * 0.2, y + Math.sin(a) * r * 0.2);
-    c.lineTo(mid.x, mid.y);
-    c.lineTo(x + Math.cos(a - 0.08) * r, y + Math.sin(a - 0.08) * r);
-    c.stroke();
+    const a = (i / count) * TAU + (motion ? Math.sin(time * 5 + i) * 0.05 : 0);
+    glowStroke(
+      c,
+      () => {
+        c.beginPath();
+        c.moveTo(x + Math.cos(a) * r * 0.45, y + Math.sin(a) * r * 0.45);
+        c.quadraticCurveTo(
+          x + Math.cos(a - 0.05) * r * 0.78,
+          y + Math.sin(a - 0.05) * r * 0.78,
+          x + Math.cos(a + 0.08) * r,
+          y + Math.sin(a + 0.08) * r,
+        );
+      },
+      color,
+      1.5,
+      alpha,
+    );
   }
 }
 
 function rune(c: CanvasRenderingContext2D, x: number, y: number, size: number, color: string) {
-  c.strokeStyle = hexAlpha(color, 0.85);
-  c.lineWidth = 1;
+  c.strokeStyle = hexAlpha(color, 0.9);
+  c.lineWidth = 1.2;
   c.beginPath();
   c.moveTo(x - size, y + size);
   c.lineTo(x, y - size);
@@ -167,35 +429,56 @@ function dipper(c: CanvasRenderingContext2D, art: SectArtState, time: number, mo
   const turn = motion ? time * 0.15 : 0;
   const cos = Math.cos(turn),
     sin = Math.sin(turn);
-  const r = art.radius * (art.mastery >= SECT_ART_PERFECT_MASTERY ? 0.84 : 0.78);
+  const r = art.radius * (art.mastery >= PERFECT ? 0.86 : 0.8);
   const at = (i: number) => {
     const [px, py] = points[i];
     const x = (px - 0.5) * 2 * r,
       y = (py - 0.1) * 2 * r;
     return { x: art.x + x * cos - y * sin, y: art.y + x * sin + y * cos };
   };
-  c.strokeStyle = hexAlpha('#d8cff5', 0.6);
-  c.lineWidth = 1;
-  c.beginPath();
+  glowStroke(
+    c,
+    () => {
+      c.beginPath();
+      for (let i = 0; i < points.length; i++) {
+        const p = at(i);
+        if (i === 0) c.moveTo(p.x, p.y);
+        else c.lineTo(p.x, p.y);
+      }
+    },
+    '#d8cff5',
+    1.4,
+    0.7,
+  );
   for (let i = 0; i < points.length; i++) {
     const p = at(i);
-    if (i === 0) c.moveTo(p.x, p.y);
-    else c.lineTo(p.x, p.y);
+    const size = art.mastery >= PERFECT ? 13 : 10;
+    sparkle(c, p.x, p.y, size, '#efe8ff', 0.9);
+    glowStroke(
+      c,
+      () => {
+        c.beginPath();
+        c.moveTo(p.x, p.y);
+        c.lineTo(p.x, p.y - 34);
+      },
+      '#bdb1e7',
+      1,
+      0.4,
+    );
   }
-  c.stroke();
-  for (let i = 0; i < points.length; i++) {
-    const p = at(i);
-    const size = art.mastery >= SECT_ART_PERFECT_MASTERY ? 3.4 : 2.6;
-    c.fillStyle = hexAlpha('#efe8ff', 0.85);
-    c.fillRect(p.x - size, p.y - size, size * 2, size * 2);
-    c.strokeStyle = hexAlpha('#bdb1e7', 0.4);
-    c.beginPath();
-    c.moveTo(p.x, p.y - 8);
-    c.lineTo(p.x, p.y - 26);
-    c.stroke();
-  }
-  if (art.mastery >= SECT_ART_PERFECT_MASTERY)
+  if (art.mastery >= PERFECT) {
     ring(c, art.x, art.y, art.radius * 1.02, '#d8cff5', 1.2, 0.4);
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * TAU + (motion ? time * 0.1 : 0);
+      c.fillStyle = hexAlpha('#efe8ff', 0.45);
+      c.fillRect(
+        art.x + Math.cos(a) * art.radius * 1.02 - 1,
+        art.y + Math.sin(a) * art.radius * 1.02 - 1,
+        2,
+        2,
+      );
+    }
+  }
 }
 
 function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number, motion: boolean) {
@@ -203,274 +486,402 @@ function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number,
   const color = def.color;
   const p = expand(art);
   if (def.placement === 'ground') {
-    c.fillStyle = hexAlpha(color, 0.07 * p);
+    // 中空通透：中心几乎全透明，仅外沿极淡渐变，保证红圈/剑路清晰。
+    const grad = c.createRadialGradient(
+      art.x,
+      art.y,
+      art.radius * 0.2 * p,
+      art.x,
+      art.y,
+      art.radius * p,
+    );
+    grad.addColorStop(0, hexAlpha(color, 0));
+    grad.addColorStop(0.86, hexAlpha(color, 0.02));
+    grad.addColorStop(1, hexAlpha(color, 0.06));
+    c.fillStyle = grad;
     c.beginPath();
     c.arc(art.x, art.y, art.radius * p, 0, TAU);
     c.fill();
-    ring(c, art.x, art.y, art.radius * p, color, 1.6, 0.8);
-    ring(c, art.x, art.y, art.radius * p * 0.62, color, 1, 0.35);
-  } else if (def.placement === 'aura') {
-    ring(c, art.x, art.y, art.radius * (0.7 + p * 0.3), color, 1.5, 0.65);
-    ring(c, art.x, art.y, art.radius * p, color, 1, 0.3);
-  }
-  if (art.mastery >= SECT_ART_PERFECT_MASTERY && def.placement !== 'target') {
-    ring(c, art.x, art.y, art.radius * 1.06, color, 1.2, 0.4);
   }
   switch (art.id) {
     case 'power': {
-      const count = art.mastery >= SECT_ART_PERFECT_MASTERY ? 8 : 6;
+      const count = art.mastery >= PERFECT ? 8 : 6;
       const spin = motion ? time * 0.35 : 0;
-      // 外飞插定：剑桩从阵外飞入，落定后拉出金丝网。
       const settle = p;
       const postR = art.radius * (1.45 - 0.45 * settle);
-      const posts: { x: number; y: number }[] = [];
+      const posts: { x: number; y: number; dx: number; dy: number }[] = [];
       for (let i = 0; i < count; i++) {
         const a = spin + (i / count) * TAU;
-        posts.push({ x: art.x + Math.cos(a) * postR, y: art.y + Math.sin(a) * postR });
+        posts.push({
+          x: art.x + Math.cos(a) * postR,
+          y: art.y + Math.sin(a) * postR,
+          dx: Math.cos(a),
+          dy: Math.sin(a),
+        });
       }
-      c.strokeStyle = hexAlpha(color, 0.25 + p * 0.1);
-      c.lineWidth = 0.9;
+      // 外环金丝
+      glowStroke(
+        c,
+        () => {
+          c.beginPath();
+          c.arc(art.x, art.y, art.radius * Math.max(0.2, settle), 0, TAU);
+        },
+        color,
+        1.3,
+        0.6,
+      );
       for (const post of posts) {
-        c.beginPath();
-        c.moveTo(art.x, art.y);
-        c.lineTo(post.x, post.y);
-        c.stroke();
+        glowStroke(
+          c,
+          () => {
+            c.beginPath();
+            c.moveTo(art.x, art.y);
+            c.lineTo(post.x, post.y);
+          },
+          color,
+          0.7,
+          0.35,
+        );
       }
       for (let i = 0; i < posts.length; i++) {
         const a = posts[i],
-          b = posts[(i + 1) % posts.length];
-        c.beginPath();
-        c.moveTo(a.x, a.y);
-        c.lineTo(b.x, b.y);
-        c.stroke();
-        if (art.mastery >= SECT_ART_PERFECT_MASTERY) {
-          const star = posts[(i + 2) % posts.length];
-          c.beginPath();
-          c.moveTo(a.x, a.y);
-          c.lineTo(star.x, star.y);
-          c.stroke();
+          b = posts[(i + 1) % posts.length],
+          star2 = posts[(i + 2) % posts.length],
+          star3 = posts[(i + 3) % posts.length];
+        glowStroke(
+          c,
+          () => {
+            c.beginPath();
+            c.moveTo(a.x, a.y);
+            c.lineTo(b.x, b.y);
+          },
+          color,
+          0.9,
+          0.5,
+        );
+        // 5 阶起：隔点交织星芒
+        glowStroke(
+          c,
+          () => {
+            c.beginPath();
+            c.moveTo(a.x, a.y);
+            c.lineTo(star2.x, star2.y);
+          },
+          color,
+          0.7,
+          0.42,
+          '#fff2c4',
+        );
+        if (art.mastery >= PERFECT) {
+          glowStroke(
+            c,
+            () => {
+              c.beginPath();
+              c.moveTo(a.x, a.y);
+              c.lineTo(star3.x, star3.y);
+            },
+            color,
+            0.6,
+            0.32,
+          );
+          // 淡金雷电折线丝
+          const mx = (a.x + star2.x) / 2 + Math.sin(i) * 10;
+          const my = (a.y + star2.y) / 2 + Math.cos(i) * 10;
+          glowStroke(
+            c,
+            () => {
+              c.beginPath();
+              c.moveTo(a.x, a.y);
+              c.lineTo(mx, my);
+              c.lineTo(star2.x, star2.y);
+            },
+            '#f6e59a',
+            0.7,
+            0.4,
+          );
         }
       }
-      for (let i = 0; i < count; i++) {
-        const a = spin + (i / count) * TAU;
-        const x = art.x + Math.cos(a) * postR,
-          y = art.y + Math.sin(a) * postR;
-        const dx = Math.cos(a),
-          dy = Math.sin(a);
-        c.fillStyle = hexAlpha(color, 0.95);
-        c.beginPath();
-        c.moveTo(x + dx * 13, y + dy * 13);
-        c.lineTo(x - dy * 3.4, y + dx * 3.4);
-        c.lineTo(x - dx * 5, y - dy * 5);
-        c.lineTo(x + dy * 3.4, y - dx * 3.4);
-        c.closePath();
-        c.fill();
-        c.strokeStyle = hexAlpha('#f2e3a6', 0.7);
-        c.lineWidth = 1;
-        c.beginPath();
-        c.moveTo(x - dy * 6.2, y + dx * 6.2);
-        c.lineTo(x + dy * 6.2, y - dx * 6.2);
-        c.stroke();
-      }
-      if (art.mastery >= SECT_ART_PERFECT_MASTERY)
-        ring(c, art.x, art.y, art.radius * 0.82, '#f2e3a6', 1, 0.45);
+      for (const post of posts) swordPost(c, post.x, post.y, post.dx, post.dy, color);
+      if (art.mastery >= PERFECT) ring(c, art.x, art.y, art.radius * 0.82, '#f2e3a6', 1, 0.45);
       break;
     }
     case 'haste':
       dipper(c, art, time, motion);
       break;
-    case 'area':
-      bagua(c, art.x, art.y, art.radius * p * 0.92, color, motion ? time * 0.4 : 0, 0.65);
-      if (art.mastery >= SECT_ART_PERFECT_MASTERY)
-        bagua(c, art.x, art.y, art.radius * p * 0.66, color, motion ? -time * 0.5 : 0, 0.45);
+    case 'area': {
+      taiji(
+        c,
+        art.x,
+        art.y,
+        Math.min(95, art.radius * p * 0.3),
+        color,
+        motion ? time * 0.3 : 0,
+        0.7,
+      );
+      bagua(c, art.x, art.y, art.radius * p * 0.9, color, motion ? time * 0.4 : 0, 0.7, 14, 7);
+      if (art.mastery >= PERFECT)
+        bagua(c, art.x, art.y, art.radius * p * 0.62, color, motion ? -time * 0.5 : 0, 0.45, 10, 5);
       break;
-    case 'guard':
-      lotus(c, art.x, art.y, art.radius * p, color, 8, 0.65);
+    }
+    case 'guard': {
+      glowStroke(
+        c,
+        () => {
+          c.beginPath();
+          c.arc(art.x, art.y, art.radius * 0.62 * p, Math.PI, TAU);
+        },
+        color,
+        1.6,
+        0.7,
+      );
+      petals(c, art.x, art.y, art.radius * 0.55 * p, color, 4, 0.7, 46, 96, Math.PI / 4);
       if (art.shield > 0 && art.shieldMax > 0) {
         const ratio = art.shield / art.shieldMax;
-        c.strokeStyle = hexAlpha('#e2c286', 0.55 + ratio * 0.35);
-        c.lineWidth = 3;
         for (const [from, to] of [
           [-2.35, -0.9],
           [0.9, 2.35],
-        ]) {
-          c.beginPath();
-          c.arc(art.x, art.y, art.radius * 0.9, from, to);
-          c.stroke();
+        ] as const) {
+          glowStroke(
+            c,
+            () => {
+              c.beginPath();
+              c.arc(art.x, art.y, art.radius * 0.9, from, to);
+            },
+            '#e2c286',
+            3 + ratio * 4,
+            0.55 + ratio * 0.35,
+          );
         }
       }
-      if (art.mastery >= SECT_ART_PERFECT_MASTERY)
-        lotus(c, art.x, art.y, art.radius * p * 0.58, color, 8, 0.42);
+      if (art.mastery >= PERFECT) {
+        petals(c, art.x, art.y, art.radius * 0.7 * p, color, 8, 0.5, 30, 62, Math.PI / 8);
+        ring(c, art.x, art.y, art.radius * 1.02, color, 1.2, 0.45);
+      }
       break;
-    case 'duration':
-      lotus(c, art.x, art.y, art.radius * p, color, 6, 0.6);
-      c.strokeStyle = hexAlpha(color, 0.4);
-      c.lineWidth = 1;
+    }
+    case 'duration': {
+      petals(c, art.x, art.y, art.radius * 0.8 * p, color, 6, 0.7, 60, 128);
       for (let i = 0; i < 5; i++) {
         const a = (i / 5) * TAU + (motion ? time * 0.15 : 0);
-        c.beginPath();
-        c.moveTo(art.x, art.y);
-        c.quadraticCurveTo(
-          art.x + Math.cos(a + 0.5) * art.radius * 0.7,
-          art.y + Math.sin(a + 0.5) * art.radius * 0.7,
-          art.x + Math.cos(a) * art.radius * p,
-          art.y + Math.sin(a) * art.radius * p,
+        glowStroke(
+          c,
+          () => {
+            c.beginPath();
+            c.moveTo(art.x, art.y);
+            c.quadraticCurveTo(
+              art.x + Math.cos(a + 0.5) * art.radius * 0.7,
+              art.y + Math.sin(a + 0.5) * art.radius * 0.7,
+              art.x + Math.cos(a) * art.radius * p,
+              art.y + Math.sin(a) * art.radius * p,
+            );
+          },
+          color,
+          1.2,
+          0.45,
         );
-        c.stroke();
       }
-      if (art.mastery >= SECT_ART_PERFECT_MASTERY) {
-        c.strokeStyle = hexAlpha('#d7e8a9', 0.55);
-        for (let i = 0; i < 10; i++) {
-          const a = (i / 10) * TAU + (motion ? time * 0.3 : 0);
+      if (art.mastery >= PERFECT) {
+        for (let i = 0; i < 12; i++) {
+          const a = (i / 12) * TAU + (motion ? time * 0.3 : 0);
+          c.strokeStyle = hexAlpha('#d7e8a9', 0.55);
+          c.lineWidth = 1.2;
           c.beginPath();
           c.arc(
             art.x + Math.cos(a) * art.radius * 1.02,
             art.y + Math.sin(a) * art.radius * 1.02,
-            4,
+            7,
             a,
-            a + 2,
+            a + 1.8,
           );
           c.stroke();
         }
       }
       break;
+    }
     case 'magnet': {
-      c.strokeStyle = hexAlpha(color, 0.55);
-      c.lineWidth = 1;
-      const loops = art.mastery >= SECT_ART_PERFECT_MASTERY ? 4 : 2;
+      const loops = art.mastery >= PERFECT ? 4 : 2;
       for (let i = 0; i < loops; i++) {
+        glowStroke(
+          c,
+          () => {
+            c.beginPath();
+            for (let t = 0; t <= 40; t++) {
+              const a = (motion ? time : 0) + t * 0.22 + i * (TAU / loops);
+              const r = art.radius * (0.15 + (t / 40) * 0.75);
+              const x = art.x + Math.cos(a) * r,
+                y = art.y + Math.sin(a) * r;
+              if (t === 0) c.moveTo(x, y);
+              else c.lineTo(x, y);
+            }
+          },
+          color,
+          1.4,
+          0.65,
+        );
+      }
+      for (let i = 0; i < 8; i++) {
+        const a = (i / 8) * TAU + (motion ? -time * 0.4 : 0);
+        const x = art.x + Math.cos(a) * art.radius * 0.92,
+          y = art.y + Math.sin(a) * art.radius * 0.92;
+        c.strokeStyle = hexAlpha(color, 0.55);
+        c.lineWidth = 1.4;
         c.beginPath();
-        for (let t = 0; t <= 40; t++) {
-          const a = (motion ? time : 0) + t * 0.22 + i * (TAU / loops);
-          const r = art.radius * (0.15 + (t / 40) * 0.75);
-          const x = art.x + Math.cos(a) * r,
-            y = art.y + Math.sin(a) * r;
-          if (t === 0) c.moveTo(x, y);
-          else c.lineTo(x, y);
-        }
+        c.moveTo(x + Math.cos(a + 0.4) * 8, y + Math.sin(a + 0.4) * 8);
+        c.lineTo(x, y);
+        c.lineTo(x + Math.cos(a - 0.4) * 8, y + Math.sin(a - 0.4) * 8);
         c.stroke();
       }
       break;
     }
-    case 'spirit': {
-      const spin = motion ? time * 0.6 : 0;
-      c.strokeStyle = hexAlpha(color, 0.6);
-      c.lineWidth = 1;
-      c.beginPath();
-      c.ellipse(art.x, art.y, 56, 20, 0, 0, TAU);
-      c.stroke();
-      const spikes = art.mastery >= SECT_ART_PERFECT_MASTERY ? 8 : 4;
-      for (let i = 0; i < spikes; i++) {
-        const a = spin + (i / spikes) * TAU;
-        const x = art.x + Math.cos(a) * 62,
-          y = art.y + Math.sin(a) * 26;
-        c.fillStyle = hexAlpha(color, 0.85);
-        c.beginPath();
-        c.moveTo(x, y - 7);
-        c.lineTo(x + 5, y);
-        c.lineTo(x, y + 7);
-        c.lineTo(x - 5, y);
-        c.closePath();
-        c.fill();
-        c.strokeStyle = hexAlpha(color, 0.3);
-        c.beginPath();
-        c.moveTo(x, y - 8);
-        c.lineTo(x, y - 70);
-        c.stroke();
-      }
-      if (art.mastery >= SECT_ART_PERFECT_MASTERY) {
-        c.strokeStyle = hexAlpha(color, 0.35);
-        c.beginPath();
-        c.ellipse(art.x, art.y, 82, 28, 0, 0, TAU);
-        c.stroke();
-      }
+    case 'spirit':
+      starPlatform(c, art.x, art.y, color, motion ? time * 0.6 : 0, art.mastery >= PERFECT);
       break;
-    }
-    case 'blood':
+    case 'blood': {
+      const intensity = 0.45 + Math.min(0.5, art.stacks * 0.02);
       for (let i = 0; i < 3; i++) {
         const start = (motion ? time * 0.8 : 0) + i;
-        c.strokeStyle = hexAlpha(color, 0.55);
-        c.beginPath();
-        c.arc(art.x, art.y, art.radius * (0.45 + i * 0.18), start, start + 1.9);
-        c.stroke();
+        glowStroke(
+          c,
+          () => {
+            c.beginPath();
+            c.arc(art.x, art.y, art.radius * (0.45 + i * 0.18), start, start + 1.9);
+          },
+          color,
+          3.4,
+          intensity,
+          '#ffd9d4',
+        );
       }
-      if (art.mastery >= SECT_ART_PERFECT_MASTERY)
+      if (art.mastery >= PERFECT)
         for (let i = 0; i < 3; i++) {
           const start = -(motion ? time * 0.8 : 0) + i + Math.PI;
-          c.strokeStyle = hexAlpha('#f0a6a0', 0.42);
-          c.beginPath();
-          c.arc(art.x, art.y, art.radius * (0.38 + i * 0.18), start, start + 1.9);
-          c.stroke();
+          glowStroke(
+            c,
+            () => {
+              c.beginPath();
+              c.arc(art.x, art.y, art.radius * (0.38 + i * 0.18), start, start + 1.9);
+            },
+            '#f0a6a0',
+            2.6,
+            0.5,
+          );
         }
       break;
+    }
     case 'frenzy':
-      flameRing(c, art.x, art.y, art.radius * p, color, 12, time, motion, 0.6);
-      if (art.mastery >= SECT_ART_PERFECT_MASTERY)
-        flameRing(c, art.x, art.y, art.radius * p * 0.72, '#e6b8f0', 10, time + 1, motion, 0.45);
+      flameWheel(c, art.x, art.y, art.radius * p, color, 12, time, motion, 0.7);
+      if (art.mastery >= PERFECT)
+        flameWheel(c, art.x, art.y, art.radius * p * 0.72, '#e6b8f0', 10, time + 1, motion, 0.5);
       break;
     case 'abyss':
-      crackField(c, art.x, art.y, art.radius * p, color, 10, 0.6);
+      cracks(c, art.x, art.y, art.radius * p, color, 12, 0.7);
       for (let i = 0; i < 6; i++) {
         const a = (i / 6) * TAU;
         rune(
           c,
           art.x + Math.cos(a) * art.radius * 0.9,
           art.y + Math.sin(a) * art.radius * 0.9,
-          4,
+          9,
           color,
         );
       }
-      if (art.mastery >= SECT_ART_PERFECT_MASTERY)
-        ring(c, art.x, art.y, art.radius * 0.78, '#cbb6ff', 1, 0.4);
+      if (art.mastery >= PERFECT) ring(c, art.x, art.y, art.radius * 0.72, '#cbb6ff', 1.4, 0.5);
       break;
     case 'bone':
       for (let i = 0; i < 12; i++) {
         const a = (i / 12) * TAU;
-        c.strokeStyle = hexAlpha(color, 0.7);
-        c.lineWidth = 1.2;
+        const nx = Math.cos(a),
+          ny = Math.sin(a);
+        const baseX = art.x + nx * art.radius * 0.7,
+          baseY = art.y + ny * art.radius * 0.7;
+        const tipX = art.x + nx * art.radius * 1.05,
+          tipY = art.y + ny * art.radius * 1.05;
+        c.fillStyle = hexAlpha(color, 0.72);
         c.beginPath();
-        c.moveTo(art.x + Math.cos(a) * art.radius * 0.7, art.y + Math.sin(a) * art.radius * 0.7);
-        c.lineTo(art.x + Math.cos(a + 0.12) * art.radius, art.y + Math.sin(a + 0.12) * art.radius);
-        c.stroke();
+        c.moveTo(tipX, tipY);
+        c.lineTo(baseX - ny * 6, baseY + nx * 6);
+        c.lineTo(baseX + ny * 6, baseY - nx * 6);
+        c.closePath();
+        c.fill();
+        glowStroke(
+          c,
+          () => {
+            c.beginPath();
+            c.moveTo(baseX, baseY);
+            c.lineTo(tipX, tipY);
+          },
+          '#fff8de',
+          1,
+          0.7,
+        );
       }
-      if (art.mastery >= SECT_ART_PERFECT_MASTERY)
+      if (art.mastery >= PERFECT)
         for (let i = 0; i < 12; i++) {
           const a = (i / 12) * TAU;
-          c.fillStyle = hexAlpha(color, 0.55);
+          c.fillStyle = hexAlpha(color, 0.5);
           c.fillRect(
-            art.x + Math.cos(a) * art.radius * 1.08 - 2,
-            art.y + Math.sin(a) * art.radius * 1.08 - 2,
-            4,
-            4,
+            art.x + Math.cos(a) * art.radius * 1.12 - 2.5,
+            art.y + Math.sin(a) * art.radius * 1.12 - 2.5,
+            5,
+            5,
           );
         }
       break;
     case 'devour':
-      ring(c, art.x, art.y, art.radius * p, color, 1.3, 0.65);
+      glowStroke(
+        c,
+        () => {
+          c.beginPath();
+          c.arc(art.x, art.y, art.radius * p, 0, TAU);
+        },
+        color,
+        1.5,
+        0.65,
+      );
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * TAU + (motion ? time * 0.2 : 0);
         rune(
           c,
           art.x + Math.cos(a) * art.radius * 0.72,
           art.y + Math.sin(a) * art.radius * 0.72,
-          3.5,
+          8,
           color,
         );
-        if (art.mastery >= SECT_ART_PERFECT_MASTERY)
+        if (art.mastery >= PERFECT)
           rune(
             c,
             art.x + Math.cos(a + 0.2) * art.radius * 0.45,
             art.y + Math.sin(a + 0.2) * art.radius * 0.45,
-            3,
+            6,
             '#cbb6ff',
           );
       }
       break;
     case 'forbidden':
-      bagua(c, art.x, art.y, art.radius * p * 0.9, color, motion ? time * 0.5 : 0, 0.55);
-      bagua(c, art.x, art.y, art.radius * p * 0.62, '#e5d095', motion ? -time * 0.4 : 0, 0.4);
-      if (art.mastery >= SECT_ART_PERFECT_MASTERY)
-        bagua(c, art.x, art.y, art.radius * p * 0.42, '#f3e6b8', motion ? time * 0.7 : 0, 0.32);
+      bagua(c, art.x, art.y, art.radius * p * 0.98, color, motion ? time * 0.5 : 0, 0.6, 18, 9);
+      bagua(
+        c,
+        art.x,
+        art.y,
+        art.radius * p * 0.68,
+        '#e5d095',
+        motion ? -time * 0.4 : 0,
+        0.45,
+        14,
+        7,
+      );
+      if (art.mastery >= PERFECT)
+        bagua(
+          c,
+          art.x,
+          art.y,
+          art.radius * p * 0.44,
+          '#f3e6b8',
+          motion ? time * 0.7 : 0,
+          0.34,
+          10,
+          5,
+        );
       break;
     default:
       break;
@@ -479,80 +890,364 @@ function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number,
 
 function drawTargetLinks(c: CanvasRenderingContext2D, game: Game, art: SectArtState) {
   const def = sectArtInfo(art.id)!;
-  if (def.placement !== 'target' || art.id === 'spirit' || art.id === 'crit') return;
+  if (def.placement !== 'target' || art.id !== 'soul') return;
   const live = art.targets
     .map((id) => game.enemies.find((enemy) => enemy.id === id && !enemy.dead))
     .filter((e): e is NonNullable<typeof e> => !!e);
-  if (art.id === 'soul') {
-    // 铁索：被链目标之间互相拉索，再各引一条到施术者。
-    c.strokeStyle = hexAlpha(def.color, 0.55);
-    c.lineWidth = 1.1;
-    c.setLineDash([6, 4]);
-    for (let i = 0; i < live.length; i++)
-      for (let j = i + 1; j < live.length; j++) {
-        c.beginPath();
-        c.moveTo(live[i].x, live[i].y);
-        c.lineTo(live[j].x, live[j].y);
-        c.stroke();
-      }
-    for (const e of live) {
-      c.beginPath();
-      c.moveTo(game.player.x, game.player.y);
-      c.lineTo(e.x, e.y);
-      c.stroke();
-    }
-    c.setLineDash([]);
-    for (const e of live) {
-      c.strokeStyle = hexAlpha(def.color, 0.85);
-      c.beginPath();
-      c.arc(e.x, e.y, e.radius + 8, 0, TAU);
-      c.stroke();
-      c.beginPath();
-      c.arc(e.x, e.y, e.radius + 4, 0, TAU);
-      c.stroke();
-    }
-    return;
-  }
-  for (const e of live) {
-    c.strokeStyle = hexAlpha(def.color, 0.5);
-    c.lineWidth = 1;
-    c.setLineDash([5, 6]);
-    c.beginPath();
-    c.moveTo(game.player.x, game.player.y);
-    c.lineTo(e.x, e.y);
-    c.stroke();
-    c.setLineDash([]);
-    c.strokeStyle = hexAlpha(def.color, 0.8);
-    c.beginPath();
-    c.moveTo(e.x, e.y - 20);
-    c.lineTo(e.x + 8, e.y - 12);
-    c.lineTo(e.x, e.y - 4);
-    c.lineTo(e.x - 8, e.y - 12);
-    c.closePath();
-    c.stroke();
-  }
+  for (let i = 0; i < live.length; i++)
+    for (let j = i + 1; j < live.length; j++)
+      chainLinks(c, live[i].x, live[i].y, live[j].x, live[j].y, def.color, 0.75);
+  for (const e of live) chainLinks(c, game.player.x, game.player.y, e.x, e.y, def.color, 0.6);
 }
 
 function drawDevourThreads(c: CanvasRenderingContext2D, game: Game, art: SectArtState) {
   if (art.id !== 'devour') return;
   const def = sectArtInfo(art.id)!;
-  c.strokeStyle = hexAlpha(def.color, 0.45);
-  c.lineWidth = 0.9;
   for (const e of game.enemies) {
     if (e.dead || e.illusionOf !== undefined) continue;
     if (Math.hypot(e.x - art.x, e.y - art.y) > art.radius + e.radius) continue;
-    const strands = art.mastery >= SECT_ART_PERFECT_MASTERY ? 2 : 1;
+    const strands = art.mastery >= PERFECT ? 2 : 1;
     for (let k = 0; k < strands; k++) {
+      glowStroke(
+        c,
+        () => {
+          c.beginPath();
+          c.moveTo(e.x, e.y);
+          c.quadraticCurveTo(
+            (e.x + game.player.x) / 2 + (k ? -22 : 22),
+            (e.y + game.player.y) / 2 + (k ? 22 : -22),
+            game.player.x,
+            game.player.y,
+          );
+        },
+        def.color,
+        1.2,
+        0.5,
+        '#d9fff0',
+      );
+    }
+  }
+}
+
+function drawFinisher(
+  c: CanvasRenderingContext2D,
+  e: { x: number; y: number; radius: number; color: string; text?: string },
+  life: number,
+  maxLife: number,
+  reducedMotion: boolean,
+) {
+  const p = 1 - life / maxLife;
+  const a = life / maxLife;
+  const color = e.color;
+  const r = e.radius * (0.35 + p * 0.95);
+  c.globalCompositeOperation = 'lighter';
+  c.strokeStyle = hexAlpha(color, a * 0.85);
+  c.lineWidth = 3 * (1 - p) + 0.6;
+  c.beginPath();
+  c.arc(e.x, e.y, r, 0, TAU);
+  c.stroke();
+  c.strokeStyle = hexAlpha(color, a * 0.35);
+  c.lineWidth = 1;
+  c.beginPath();
+  c.arc(e.x, e.y, e.radius * p, 0, TAU);
+  c.stroke();
+  c.globalCompositeOperation = 'source-over';
+  switch (e.text) {
+    case 'power':
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * TAU;
+        glowStroke(
+          c,
+          () => {
+            c.beginPath();
+            c.moveTo(
+              e.x + Math.cos(ang) * e.radius * (1.2 - p * 0.5),
+              e.y + Math.sin(ang) * e.radius * (1.2 - p * 0.5),
+            );
+            c.lineTo(e.x + Math.cos(ang) * e.radius * 0.15, e.y + Math.sin(ang) * e.radius * 0.15);
+          },
+          color,
+          2,
+          a,
+        );
+      }
+      break;
+    case 'area':
+      taiji(c, e.x, e.y, e.radius * p * 0.5, color, p * 2, a * 0.7);
+      bagua(c, e.x, e.y, e.radius * p, color, p * 1.5, a * 0.6, 12, 6);
+      break;
+    case 'guard':
+      petals(c, e.x, e.y, e.radius * p, color, 8, a * 0.7, 34, 74, Math.PI / 8);
+      break;
+    case 'duration':
+      petals(c, e.x, e.y, e.radius * p, '#cfe6a0', 6, a * 0.7, 42, 92);
+      break;
+    case 'frenzy':
+      flameWheel(c, e.x, e.y, e.radius * p, '#e6b8f0', 12, p * 6, !reducedMotion, a * 0.7);
+      break;
+    case 'abyss':
+      cracks(c, e.x, e.y, e.radius * p, color, 6, a * 0.7);
+      break;
+    case 'bone':
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * TAU;
+        c.strokeStyle = hexAlpha('#fff8de', a * 0.8);
+        c.lineWidth = 2;
+        c.beginPath();
+        c.moveTo(
+          e.x + Math.cos(ang) * e.radius * p * 0.4,
+          e.y + Math.sin(ang) * e.radius * p * 0.4,
+        );
+        c.lineTo(e.x + Math.cos(ang) * e.radius * p, e.y + Math.sin(ang) * e.radius * p);
+        c.stroke();
+      }
+      break;
+    case 'devour':
+      ring(c, e.x, e.y, e.radius * p * 0.7, '#cbb6ff', 1.6, a * 0.7);
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * TAU;
+        rune(
+          c,
+          e.x + Math.cos(ang) * e.radius * p * 0.5,
+          e.y + Math.sin(ang) * e.radius * p * 0.5,
+          5,
+          color,
+        );
+      }
+      break;
+    case 'curse':
+      rune(c, e.x, e.y - e.radius - 10, 9, color);
+      for (let i = 0; i < 7; i++) {
+        const ang = (i / 7) * TAU + (reducedMotion ? 0 : p * 2);
+        c.fillStyle = hexAlpha(color, a * 0.8);
+        c.fillRect(
+          e.x + Math.cos(ang) * e.radius - 1.5,
+          e.y + Math.sin(ang) * e.radius - 1.5,
+          3,
+          3,
+        );
+      }
+      break;
+    case 'soul':
+      for (let i = 0; i < 8; i++) {
+        const ang = (i / 8) * TAU;
+        c.strokeStyle = hexAlpha(color, a * 0.8);
+        c.lineWidth = 1.5;
+        c.beginPath();
+        c.moveTo(
+          e.x + Math.cos(ang) * e.radius * p * 0.5,
+          e.y + Math.sin(ang) * e.radius * p * 0.5,
+        );
+        c.lineTo(e.x + Math.cos(ang) * e.radius * p, e.y + Math.sin(ang) * e.radius * p);
+        c.stroke();
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+function drawEffect(
+  c: CanvasRenderingContext2D,
+  e: {
+    x: number;
+    y: number;
+    radius: number;
+    color: string;
+    kind: string;
+    text?: string;
+    x2?: number;
+    y2?: number;
+    life: number;
+    maxLife: number;
+  },
+  reducedMotion: boolean,
+) {
+  const a = Math.max(0, Math.min(1, e.life / e.maxLife));
+  const p = 1 - a;
+  const color = e.color;
+  switch (e.kind) {
+    case 'sect-title': {
+      c.globalAlpha = Math.min(1, a * 1.4);
+      c.font = '600 22px "Noto Serif SC", "Songti SC", "STSong", serif';
+      const w = c.measureText(e.text ?? '').width;
+      c.fillStyle = '#f6e7b0';
+      c.strokeStyle = '#0d201c';
+      c.lineWidth = 3;
+      c.strokeText(e.text ?? '', e.x, e.y);
+      c.fillText(e.text ?? '', e.x, e.y);
+      c.strokeStyle = hexAlpha(color, 0.85);
+      c.lineWidth = 1.6;
+      for (const sign of [-1, 1]) {
+        const x1 = e.x + sign * (w / 2 + 10),
+          x2 = e.x + sign * (w / 2 + 32);
+        c.beginPath();
+        c.moveTo(x1, e.y - 7);
+        c.lineTo(x2, e.y - 7);
+        c.stroke();
+        c.fillStyle = hexAlpha('#f6e7b0', 0.9);
+        c.beginPath();
+        c.arc(x2, e.y - 7, 2.2, 0, TAU);
+        c.fill();
+      }
+      c.globalAlpha = 1;
+      break;
+    }
+    case 'sect-opening': {
+      c.globalCompositeOperation = 'lighter';
+      c.fillStyle = hexAlpha(color, a * 0.14);
+      c.fillRect(e.x - 8, e.y - 130, 16, 260);
+      c.fillStyle = hexAlpha('#fff8de', a * 0.22);
+      c.fillRect(e.x - 2, e.y - 130, 4, 260);
+      c.globalCompositeOperation = 'source-over';
+      ring(c, e.x, e.y, e.radius * (0.2 + p * 0.8), color, 2 * (1 - p) + 0.6, a * 0.8);
+      break;
+    }
+    case 'sect-finisher':
+      drawFinisher(c, e, e.life, e.maxLife, reducedMotion);
+      break;
+    case 'sect-slash': {
+      if (e.x2 === undefined || e.y2 === undefined) break;
+      const ang = Math.atan2(e.y2 - e.y, e.x2 - e.x);
+      const L = Math.hypot(e.x2 - e.x, e.y2 - e.y) * Math.min(1, p * 1.6);
+      const half = e.radius;
+      c.save();
+      c.translate(e.x, e.y);
+      c.rotate(ang);
+      c.globalCompositeOperation = 'lighter';
+      c.fillStyle = hexAlpha(color, a * 0.42);
+      c.beginPath();
+      c.moveTo(0, -half);
+      c.quadraticCurveTo(L * 0.62, -half * 1.15, L, 0);
+      c.quadraticCurveTo(L * 0.62, half * 1.15, 0, half);
+      c.quadraticCurveTo(L * 0.3, 0, 0, -half);
+      c.fill();
+      c.globalCompositeOperation = 'source-over';
+      glowStroke(
+        c,
+        () => {
+          c.beginPath();
+          c.moveTo(0, -half);
+          c.quadraticCurveTo(L * 0.62, -half * 1.15, L, 0);
+        },
+        '#fff8de',
+        2.4,
+        a,
+      );
+      glowStroke(
+        c,
+        () => {
+          c.beginPath();
+          c.moveTo(0, half);
+          c.quadraticCurveTo(L * 0.62, half * 1.15, L, 0);
+        },
+        color,
+        2,
+        a * 0.7,
+      );
+      c.restore();
+      break;
+    }
+    case 'sect-starbeam': {
+      c.globalCompositeOperation = 'lighter';
+      c.strokeStyle = hexAlpha(color, a * 0.7);
+      c.lineWidth = 6 * (1 - p * 0.7);
+      c.beginPath();
+      c.moveTo(e.x, e.y - 360);
+      c.lineTo(e.x, e.y + 6);
+      c.stroke();
+      c.strokeStyle = hexAlpha('#fff8e6', a * 0.9);
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(e.x, e.y - 360);
+      c.lineTo(e.x, e.y);
+      c.stroke();
+      c.globalCompositeOperation = 'source-over';
+      ring(c, e.x, e.y, e.radius * p, color, 2, a * 0.7);
+      sparkle(c, e.x, e.y, e.radius * 0.7, color, a);
+      break;
+    }
+    case 'sect-thunder': {
+      c.globalCompositeOperation = 'lighter';
+      c.strokeStyle = hexAlpha(color, a * 0.9);
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(e.x, e.y - 360);
+      for (let k = 1; k <= 8; k++) {
+        const t = k / 8;
+        c.lineTo(e.x + Math.sin(k * 1.7) * 16, e.y - 360 + t * 360);
+      }
+      c.stroke();
+      c.strokeStyle = hexAlpha('#fff8e6', a * 0.95);
+      c.lineWidth = 1.2;
+      c.beginPath();
+      c.moveTo(e.x, e.y - 360);
+      for (let k = 1; k <= 8; k++) {
+        const t = k / 8;
+        c.lineTo(e.x + Math.sin(k * 1.7) * 16, e.y - 360 + t * 360);
+      }
+      c.stroke();
+      c.globalCompositeOperation = 'source-over';
+      ring(c, e.x, e.y, e.radius * p, color, 2, a * 0.7);
+      break;
+    }
+    case 'sect-mirror': {
+      if (e.x2 === undefined || e.y2 === undefined) break;
+      c.strokeStyle = hexAlpha('#ffffff', a * 0.85);
+      c.lineWidth = 1.6;
       c.beginPath();
       c.moveTo(e.x, e.y);
-      c.quadraticCurveTo(
-        (e.x + game.player.x) / 2 + (k ? -18 : 18),
-        (e.y + game.player.y) / 2 + (k ? 18 : -18),
-        game.player.x,
-        game.player.y,
-      );
+      c.lineTo(e.x2, e.y2);
       c.stroke();
+      const s = 22;
+      c.strokeStyle = hexAlpha('#f4f0d8', a * 0.9);
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(e.x2 - s, e.y2 - s);
+      c.lineTo(e.x2 + s, e.y2 + s);
+      c.moveTo(e.x2 - s, e.y2 + s);
+      c.lineTo(e.x2 + s, e.y2 - s);
+      c.stroke();
+      break;
     }
+    case 'sect-shuttle': {
+      if (e.x2 === undefined || e.y2 === undefined) break;
+      const hx = e.x + (e.x2 - e.x) * p,
+        hy = e.y + (e.y2 - e.y) * p;
+      c.strokeStyle = hexAlpha(color, a * 0.7);
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(e.x, e.y);
+      c.lineTo(hx, hy);
+      c.stroke();
+      c.fillStyle = hexAlpha('#eafff4', a);
+      c.beginPath();
+      c.arc(hx, hy, 3.6, 0, TAU);
+      c.fill();
+      break;
+    }
+    case 'sect-spear': {
+      if (e.x2 === undefined || e.y2 === undefined) break;
+      const hx = e.x + (e.x2 - e.x) * p,
+        hy = e.y + (e.y2 - e.y) * p;
+      c.strokeStyle = hexAlpha(color, a * 0.65);
+      c.lineWidth = 2;
+      c.beginPath();
+      c.moveTo(e.x, e.y);
+      c.lineTo(hx, hy);
+      c.stroke();
+      const ang = Math.atan2(e.y2 - e.y, e.x2 - e.x);
+      c.fillStyle = hexAlpha('#ffffff', a);
+      c.beginPath();
+      c.moveTo(hx + Math.cos(ang) * 9, hy + Math.sin(ang) * 9);
+      c.lineTo(hx + Math.cos(ang + 2.3) * 5, hy + Math.sin(ang + 2.3) * 5);
+      c.lineTo(hx + Math.cos(ang - 2.3) * 5, hy + Math.sin(ang - 2.3) * 5);
+      c.closePath();
+      c.fill();
+      break;
+    }
+    default:
+      break;
   }
 }
 
@@ -589,24 +1284,7 @@ export function drawSectArtOverlay(
   c.save();
   c.textAlign = 'center';
   for (const e of game.effects) {
-    if (e.kind === 'sect-title' && e.text) {
-      const alpha = Math.min(1, e.life / 0.4);
-      c.globalAlpha = alpha * 0.85;
-      c.font = '600 15px Georgia, serif';
-      c.fillStyle = e.color;
-      c.strokeStyle = '#0d201c';
-      c.lineWidth = 2.5;
-      c.strokeText(e.text, e.x, e.y);
-      c.fillText(e.text, e.x, e.y);
-      c.globalAlpha = 1;
-    } else if (e.kind === 'sect-beam' && e.x2 !== undefined && e.y2 !== undefined) {
-      c.strokeStyle = hexAlpha(e.color, 0.7 * (e.life / e.maxLife));
-      c.lineWidth = Math.max(1, e.radius * (e.life / e.maxLife) * 0.35);
-      c.beginPath();
-      c.moveTo(e.x, e.y);
-      c.lineTo(e.x2, e.y2);
-      c.stroke();
-    }
+    if (e.kind.startsWith('sect-')) drawEffect(c, e, reducedMotion);
   }
   if (art && art.activeLeft > 0) {
     const def = sectArtInfo(art.id)!;
@@ -614,55 +1292,50 @@ export function drawSectArtOverlay(
       for (const id of art.targets) {
         const e = game.enemies.find((enemy) => enemy.id === id && !enemy.dead);
         if (!e) continue;
-        c.globalAlpha = reducedMotion ? 0.8 : 0.65 + Math.sin(time * 6) * 0.15;
-        c.strokeStyle = hexAlpha(def.color, 0.9);
-        c.lineWidth = 1.2;
         if (art.id === 'crit') {
-          // 琉璃菱形破绽准星 + 白金斩线。
-          c.strokeStyle = hexAlpha('#f4f0d8', 0.9);
-          for (let k = 0; k < (art.mastery >= SECT_ART_PERFECT_MASTERY ? 2 : 1); k++) {
-            const size = 11 - k * 4;
+          octagon(c, e.x, e.y, e.radius + 18, reducedMotion ? 0 : time * 0.4, '#f4f0d8', 0.85);
+          if (art.mastery >= PERFECT)
+            octagon(c, e.x, e.y, e.radius + 28, reducedMotion ? 0 : -time * 0.4, '#d9cfae', 0.5);
+          c.strokeStyle = hexAlpha('#fff8de', 0.8);
+          c.lineWidth = 1.2;
+          for (let k = 0; k < 4; k++) {
+            const a = (k / 4) * TAU + Math.PI / 4;
+            const r0 = e.radius + 14,
+              r1 = e.radius + 30;
             c.beginPath();
-            c.moveTo(e.x, e.y - 24 - size);
-            c.lineTo(e.x + size, e.y - 24);
-            c.lineTo(e.x, e.y - 24 + size);
-            c.lineTo(e.x - size, e.y - 24);
-            c.closePath();
+            c.moveTo(e.x + Math.cos(a) * r0, e.y + Math.sin(a) * r0);
+            c.lineTo(e.x + Math.cos(a) * r1, e.y + Math.sin(a) * r1);
             c.stroke();
           }
-          c.strokeStyle = hexAlpha('#ffffff', 0.75);
+          const s = 26;
+          c.strokeStyle = hexAlpha('#ffffff', 0.7);
           c.lineWidth = 1.4;
           c.beginPath();
-          c.moveTo(game.player.x, game.player.y);
-          c.lineTo(e.x, e.y);
+          c.moveTo(e.x - s, e.y - s);
+          c.lineTo(e.x + s, e.y + s);
+          c.moveTo(e.x - s, e.y + s);
+          c.lineTo(e.x + s, e.y - s);
           c.stroke();
         } else if (art.id === 'curse') {
-          rune(c, e.x, e.y - 28, 6, def.color);
+          rune(c, e.x, e.y - 32, 10, def.color);
           const phase = reducedMotion ? 0.5 : (time * 0.8) % 1;
-          c.strokeStyle = hexAlpha(def.color, 0.6 * (1 - phase));
-          c.beginPath();
-          c.arc(e.x, e.y, e.radius + 6 + phase * 18, 0, TAU);
-          c.stroke();
-          if (art.mastery >= SECT_ART_PERFECT_MASTERY)
+          ring(c, e.x, e.y, e.radius + 6 + phase * 22, def.color, 1.6, 0.65 * (1 - phase));
+          if (art.mastery >= PERFECT)
             for (let k = 0; k < 7; k++) {
               const a = (k / 7) * TAU + (reducedMotion ? 0 : time * 0.3);
-              c.fillStyle = hexAlpha(def.color, 0.8);
-              c.fillRect(e.x + Math.cos(a) * 18 - 1.5, e.y - 28 + Math.sin(a) * 18 - 1.5, 3, 3);
+              c.fillStyle = hexAlpha(def.color, 0.85);
+              c.fillRect(e.x + Math.cos(a) * 20 - 1.6, e.y - 32 + Math.sin(a) * 20 - 1.6, 3.2, 3.2);
             }
         } else {
-          c.beginPath();
-          c.arc(e.x, e.y, e.radius + 6, 0, TAU);
-          c.stroke();
-          if (art.mastery >= SECT_ART_PERFECT_MASTERY) {
+          ring(c, e.x, e.y, e.radius + 8, def.color, 1.6, 0.85);
+          ring(c, e.x, e.y, e.radius + 16, def.color, 1, 0.5);
+          if (art.mastery >= PERFECT) {
             c.setLineDash([4, 6]);
-            c.beginPath();
-            c.arc(e.x, e.y, e.radius + 14, 0, TAU);
-            c.stroke();
+            ring(c, e.x, e.y, e.radius + 24, def.color, 1, 0.4);
             c.setLineDash([]);
           }
         }
       }
-      c.globalAlpha = 1;
     }
   }
   c.restore();
