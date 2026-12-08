@@ -331,6 +331,7 @@ test('validSectArtState 拒绝非法结构与天劫快照', () => {
   assert.equal(validSectArtState(undefined, false), true);
   assert.equal(validSectArtState(art, false), true);
   assert.equal(validSectArtState(art, true), false);
+  assert.equal(validSectArtState({ ...art, x: -100, y: -200 }, false), true);
   assert.equal(validSectArtState({ ...art, mastery: 4 }, false), false);
   assert.equal(validSectArtState({ ...art, id: 'x' }, false), false);
   assert.equal(validSectArtState({ ...art, activeLeft: art.duration + 1 }, false), false);

@@ -654,7 +654,8 @@ export function validSectArtState(value: unknown, tribulation: boolean): boolean
   if (tribulation || !value || typeof value !== 'object') return false;
   const art = value as Partial<SectArtState>;
   if (typeof art.id !== 'string' || !SECT_ARTS.some((def) => def.id === art.id)) return false;
-  const num = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+  const finite = (v: unknown) => typeof v === 'number' && Number.isFinite(v);
+  const num = (v: unknown) => finite(v) && (v as number) >= 0;
   if (
     !Number.isInteger(art.mastery) ||
     (art.mastery as number) < SECT_ART_UNLOCK_MASTERY ||
@@ -666,8 +667,8 @@ export function validSectArtState(value: unknown, tribulation: boolean): boolean
     !num(art.cooldownMax) ||
     !num(art.activeLeft) ||
     !num(art.duration) ||
-    !num(art.x) ||
-    !num(art.y) ||
+    !finite(art.x) ||
+    !finite(art.y) ||
     !num(art.radius) ||
     !num(art.tickTimer) ||
     !num(art.step) ||
