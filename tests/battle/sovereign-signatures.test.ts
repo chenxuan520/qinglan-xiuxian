@@ -486,7 +486,7 @@ test('审判雷区与引力续局/导入保留剩余时刻，第二环在读档�
       assert.equal(e.judgements, undefined);
     }
   }
-  assert.equal(SAVE_SCHEMA, 50);
+  assert.equal(SAVE_SCHEMA, 51);
   const old = freshSave();
   old.schema = SAVE_SCHEMA - 1;
   assert.equal(readSave(JSON.stringify(old)).status, 'ok');

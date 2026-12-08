@@ -20,7 +20,7 @@ import {
 } from '../items/curio-data.ts';
 import { validSectServices } from '../sect/sect-service-data.ts';
 import { trainingCost } from '../items/training.ts';
-import { isExtremeLife, type LifeMode } from './life-mode.ts';
+import { isExtremeLife, minimumDifficulty, type LifeMode } from './life-mode.ts';
 export { trainingCost } from '../items/training.ts';
 import { validMarketVenues } from '../market/market-venue-data.ts';
 import { validIronMarket } from '../market/iron-market-data.ts';
@@ -140,6 +140,7 @@ export interface SaveData {
   sound: boolean;
   volume: number;
   autoplay: boolean;
+  difficulty: number;
   autoplayBuild: AutoplayBuild;
   prologueSeen: boolean;
   hometownSeen: boolean;
@@ -161,7 +162,7 @@ export interface SaveData {
 }
 export const SAVE_KEY = 'qinglan-immortal-v1';
 // 新增或改变存档字段时递增；页面读到更高版本只读不写，避免旧代码丢弃新字段。
-export const SAVE_SCHEMA = 50;
+export const SAVE_SCHEMA = 51;
 export type SaveReadStatus = 'empty' | 'ok' | 'newer' | 'unreadable';
 function validEndlessBest(value: unknown): value is NonNullable<SaveData['endlessBest']> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
@@ -264,6 +265,7 @@ export function freshSave(
     sound: false,
     volume: 0.6,
     autoplay: false,
+    difficulty: 0,
     autoplayBuild: defaultAutoplayBuild(),
     prologueSeen: false,
     hometownSeen: false,
@@ -428,6 +430,12 @@ export function readSave(
     if (s.pendingReincarnation === 'extreme' && s.lifeMode !== 'extreme')
       return { save: base, status: 'unreadable' };
     base.lifeMode = s.lifeMode ?? 'normal';
+    base.difficulty =
+      Number.isInteger(s.difficulty) &&
+      s.difficulty >= minimumDifficulty(base) &&
+      s.difficulty < DIFFICULTIES.length
+        ? s.difficulty
+        : minimumDifficulty(base);
     // 兼容老版本档：读取时归一到当前结构（缺失字段用默认值、语义差异就地迁移）；
     // 不保留逐版本运行时兼容。更高版本档只读不写。
     newer = Number.isSafeInteger(s.schema) && s.schema > SAVE_SCHEMA;

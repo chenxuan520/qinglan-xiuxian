@@ -25,7 +25,7 @@ import { DamageNumbersPreference } from './battle/damage-numbers.ts';
 import { JourneyCardPanel } from './content/journey-card-panel.ts';
 import { PanelHost, type PanelLocation } from './ui/panel-host.ts';
 import { lifeModeChoice } from './core/life-mode-ui.ts';
-import { isExtremeLife, minimumDifficulty } from './core/life-mode.ts';
+import { isExtremeLife, savedDifficulty } from './core/life-mode.ts';
 import './items/medicine.css';
 import {
   PROLOGUE_IMAGE,
@@ -373,7 +373,7 @@ if (
 )
   ambushAwaitingContinue = true;
 let selectedStage = save.unlocked,
-  difficulty = minimumDifficulty(save),
+  difficulty = savedDifficulty(save),
   game: Game | null = null;
 let quitTracked = false;
 let panel = '',
@@ -1700,7 +1700,7 @@ function resetLifetime(
   rewards = null;
   gameAudio.sync();
   selectedStage = 0;
-  difficulty = minimumDifficulty(save);
+  difficulty = savedDifficulty(save);
   selectedTreasure = save.starter;
   schoolFilter = 'all';
   bookTab = 'treasures';
@@ -2245,7 +2245,7 @@ function handleAction(action: string, id?: string) {
       return;
     }
     Object.assign(save, next);
-    difficulty = minimumDifficulty(save);
+    difficulty = savedDifficulty(save);
     const choice = modal.querySelector('.life-mode-choice');
     if (choice) choice.outerHTML = lifeModeChoice(save.lifeMode);
     modal

@@ -2,7 +2,7 @@ import type { immortalEncounterPanel } from '../town/dock-ui.ts';
 import { canClaimLifespanAd, claimSuppliesReward } from '../ads/ad-reward-limits.ts';
 import {
   isExtremeLife,
-  minimumDifficulty,
+  savedDifficulty,
   difficultyAllowed,
   EXTREME_AD_ACTIONS,
   EXTREME_EXIT_ACTIONS,
@@ -660,7 +660,7 @@ function handleOpening(shell: ActionShell, action: string, id?: string): boolean
         return true;
       }
       Object.assign(shell.save, next);
-      shell.difficulty = minimumDifficulty(shell.save);
+      shell.difficulty = savedDifficulty(shell.save);
       shell.ui.inert = false;
       shell.panel = '';
       shell.modal.innerHTML = '';
@@ -1482,7 +1482,7 @@ function applyImportedSave(shell: ActionShell, candidate: ImportCandidate) {
   shell.pendingImport = null;
   shell.selectedStage = shell.save.unlocked;
   shell.selectedTreasure = shell.save.starter;
-  shell.difficulty = minimumDifficulty(shell.save);
+  shell.difficulty = savedDifficulty(shell.save);
   shell.schoolFilter = 'all';
   shell.bookTab = 'treasures';
   shell.gameAudio.sync();
@@ -2068,8 +2068,20 @@ function handlePreparation(shell: ActionShell, action: string, id?: string): boo
     shell.modal.querySelector('.panel')?.scrollTo(0, 0);
   }
   if (action === 'difficulty') {
-    if (!difficultyAllowed(shell.save, Number(id))) return true;
-    shell.difficulty = Number(id);
+    const next = Number(id);
+    if (!difficultyAllowed(shell.save, next)) return true;
+    if (shell.save.difficulty !== next) {
+      const draft = shell.structuredClone(shell.save);
+      draft.difficulty = next;
+      try {
+        shell.writeSave(draft, shell.game && !shell.settled ? shell.game : shell.pendingRun);
+      } catch {
+        if (!shell.saveLock) shell.toast('难度设置尚未保存，请重试');
+        return true;
+      }
+      shell.save.difficulty = next;
+    }
+    shell.difficulty = next;
     shell.renderLobby();
   }
   if (action === 'treasure') {

@@ -399,6 +399,7 @@ test('执行真实轮回/承缘开新世入口时累计折寿归零且旧夜船�
       ambushScene: null,
       gameAudio: { sync: noop },
       minimumDifficulty: () => 0,
+      savedDifficulty: () => 0,
       ui: { inert: true },
       modal: { innerHTML: '' },
       adTimer: undefined,

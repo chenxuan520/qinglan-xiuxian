@@ -327,6 +327,7 @@ test('实际轮回重置不带旧赠物时清零承缘估值、道心扣减和�
       ambushScene: null,
       gameAudio: { sync: noop },
       minimumDifficulty: () => 0,
+      savedDifficulty: () => 0,
       ui: { inert: true },
       modal: { innerHTML: '' },
       adTimer: undefined,

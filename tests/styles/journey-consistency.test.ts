@@ -30,7 +30,7 @@ import {
 } from '../../src/content/journey-appraisal-ai-protocol.ts';
 import { journeyCardData } from '../../src/content/journey-card.ts';
 import { journeyFarewellPanel } from '../../src/town/opening-ui.ts';
-import { isExtremeLife, minimumDifficulty } from '../../src/core/life-mode.ts';
+import { isExtremeLife, minimumDifficulty, savedDifficulty } from '../../src/core/life-mode.ts';
 import { mountNpcChat, closeNpcChat, marketConversationIdentity } from '../../src/town/npc-chat.ts';
 import { marketCharacters, marketRealmLabel } from '../../src/sect/sect-market-data.ts';
 import { beginSectMarketVisit } from '../../src/sect/sect-market.ts';
@@ -361,7 +361,11 @@ test('实际导入较早低阶存档后只剔除越界的旧回复，合法聊�
     renderPrologue() {},
     toast() {},
   };
-  const context = createContext({ minimumDifficulty, clearLegacyEndless: () => {} });
+  const context = createContext({
+    minimumDifficulty,
+    savedDifficulty,
+    clearLegacyEndless: () => {},
+  });
   new Script(
     extract('../../src/ui/action-controller.ts', 'applyImportedSave') +
       '\n' +
