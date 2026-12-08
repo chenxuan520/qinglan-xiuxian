@@ -42,6 +42,7 @@ export interface SectArtHost {
   passives: Record<string, number>;
   time: number;
   tribulation: number;
+  random(): number;
   sectArt: SectArtState | null;
   stats: { damage: number; area: number; eliteDamage: number; criticalDamage: number };
   onEvent(name: string): void;
@@ -157,9 +158,33 @@ function nearest(host: SectArtHost, at: Point, range: number, exclude = new Set<
   return best;
 }
 
+function nearestStrong(host: SectArtHost, at: Point, range: number): Enemy | undefined {
+  const strong = living(host)
+    .filter((e) => e.illusionOf === undefined && (e.boss || e.elite))
+    .sort((a, b) => distance(a, at) - distance(b, at))[0];
+  if (strong && distance(strong, at) <= range) return strong;
+  return nearest(host, at, range);
+}
+
+function nearestByDistance(host: SectArtHost, at: Point, count: number, range = Infinity): Enemy[] {
+  return living(host)
+    .filter((e) => e.illusionOf === undefined && distance(e, at) <= range)
+    .sort((a, b) => distance(a, at) - distance(b, at))
+    .slice(0, count);
+}
+
+function highestHp(host: SectArtHost, at: Point, range: number): Enemy | undefined {
+  let best: Enemy | undefined;
+  for (const e of living(host)) {
+    if (e.illusionOf !== undefined || distance(e, at) > range) continue;
+    if (!best || e.hp > best.hp) best = e;
+  }
+  return best;
+}
+
 function strongTargets(host: SectArtHost, at: Point, range: number, count: number): Enemy[] {
   return living(host)
-    .filter((e) => distance(e, at) <= range)
+    .filter((e) => e.illusionOf === undefined && distance(e, at) <= range)
     .sort((a, b) => {
       const rank = (e: Enemy) => (e.boss ? 0 : e.elite ? 1 : 2);
       const byRank = rank(a) - rank(b);
@@ -195,9 +220,9 @@ function areaHit(
 function placeArt(host: SectArtHost, art: SectArtState): void {
   const def = sectArtInfo(art.id)!;
   const scale = Math.min(1.25, Math.sqrt(Math.max(0.2, host.stats.area)));
-  art.radius = Math.min(def.placement === 'ground' ? 250 : 220, def.radius * scale);
+  art.radius = def.placement === 'ground' ? Math.min(250, def.radius * scale) : def.radius;
   if (def.placement === 'ground') {
-    const target = strongTargets(host, host.player, 220, 1)[0] ?? nearest(host, host.player, 220);
+    const target = nearestStrong(host, host.player, 220);
     art.x = target ? target.x : host.player.x;
     art.y = target ? target.y : host.player.y;
   } else {
@@ -273,7 +298,7 @@ function launchShuttle(
     0.18,
     0,
     art.id === 'magnet' ? '#bfe6d2' : '#e8d69c',
-    'line',
+    'sect-beam',
     undefined,
     target.x,
     target.y,
@@ -292,7 +317,10 @@ function tickArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void {
         if (within(e, art, art.radius + e.radius)) e.slow = Math.max(e.slow, 0.4);
       break;
     case 'haste': {
-      const target = nearest(host, host.player, 300);
+      const pool = living(host).filter(
+        (e) => e.illusionOf === undefined && distance(e, host.player) <= 300,
+      );
+      const target = pool.length ? pool[Math.floor(host.random() * pool.length)] : undefined;
       if (target) {
         hit(host, target, base * 0.75, false, art);
         areaHit(host, target, 55, base * 0.75, art, new Set([target.id]));
@@ -348,10 +376,20 @@ function tickArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void {
         if (within(e, art, art.radius + e.radius)) e.slow = Math.max(e.slow, 1.4);
       break;
     case 'bone': {
-      const targets = strongTargets(host, host.player, 620, 3);
+      const targets = nearestByDistance(host, host.player, 3, 620);
       for (const e of targets) {
         hit(host, e, base * 0.55, false, art);
-        ops.effect(host.player.x, host.player.y, 0.2, 0, def.color, 'line', undefined, e.x, e.y);
+        ops.effect(
+          host.player.x,
+          host.player.y,
+          0.2,
+          0,
+          def.color,
+          'sect-beam',
+          undefined,
+          e.x,
+          e.y,
+        );
       }
       break;
     }
@@ -370,7 +408,7 @@ function tickArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void {
       for (const e of targetsAlive(host, art)) e.slow = Math.max(e.slow, 0.6);
       break;
     case 'forbidden': {
-      const target = strongTargets(host, host.player, 620, 1)[0];
+      const target = nearestStrong(host, host.player, 620);
       if (target) {
         hit(host, target, base * 0.8, false, art);
         ops.effect(target.x, target.y, 0.3, 0, def.color, 'lightning');
@@ -391,7 +429,7 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
       ops.effect(art.x, art.y, 0.5, art.radius, def.color, 'pulse');
       break;
     case 'haste':
-      for (const e of strongTargets(host, host.player, 460, 3)) {
+      for (const e of nearestByDistance(host, host.player, 3)) {
         hit(host, e, base * 1.6, false, art);
         ops.effect(e.x, e.y, 0.35, 55, def.color, 'pulse');
       }
@@ -416,13 +454,43 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
       ops.effect(host.player.x, host.player.y, 0.5, art.radius, def.color, 'pulse');
       break;
     case 'crit':
-      for (const e of targetsAlive(host, art)) hit(host, e, base * 1.8, true, art);
+      for (const e of targetsAlive(host, art)) {
+        ops.effect(
+          host.player.x,
+          host.player.y,
+          0.3,
+          0,
+          def.color,
+          'sect-beam',
+          undefined,
+          e.x,
+          e.y,
+        );
+        hit(host, e, base * 1.8, true, art);
+      }
       break;
-    case 'magnet':
-      for (let i = 0; i < 6; i++) if (!launchShuttle(host, art, ops)) break;
+    case 'magnet': {
+      const targets = living(host)
+        .sort((a, b) => distance(a, host.player) - distance(b, host.player))
+        .slice(0, 6);
+      for (const e of targets) {
+        ops.effect(
+          host.player.x,
+          host.player.y,
+          0.2,
+          0,
+          def.color,
+          'sect-beam',
+          undefined,
+          e.x,
+          e.y,
+        );
+        hit(host, e, base * 0.85, false, art);
+      }
       break;
+    }
     case 'spirit': {
-      const target = strongTargets(host, host.player, 620, 1)[0];
+      const target = highestHp(host, host.player, 310);
       if (target) {
         const each = target.boss
           ? (target.maxHp * SECT_ART_BOSS_CAP) / 3 / Math.max(1, host.stats.eliteDamage)
@@ -438,7 +506,20 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
       const target = strongTargets(host, host.player, 340, 1)[0] ?? nearest(host, host.player, 340);
       if (target) {
         art.angle = Math.atan2(target.y - host.player.y, target.x - host.player.x);
-        hit(host, target, base * 2.0 * (1 + art.stacks * 0.03), false, art);
+        const dir = { x: Math.cos(art.angle), y: Math.sin(art.angle) };
+        const end = {
+          x: host.player.x + dir.x * 340,
+          y: host.player.y + dir.y * 340,
+        };
+        for (const e of living(host)) {
+          const t = Math.max(
+            0,
+            Math.min(340, (e.x - host.player.x) * dir.x + (e.y - host.player.y) * dir.y),
+          );
+          const closest = { x: host.player.x + dir.x * t, y: host.player.y + dir.y * t };
+          if (distance(e, closest) <= 43 + e.radius)
+            hit(host, e, base * 2.0 * (1 + art.stacks * 0.03), false, art);
+        }
         ops.effect(
           host.player.x,
           host.player.y,
@@ -447,8 +528,8 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
           def.color,
           'sect-beam',
           undefined,
-          host.player.x + Math.cos(art.angle) * 340,
-          host.player.y + Math.sin(art.angle) * 340,
+          end.x,
+          end.y,
         );
       }
       break;
@@ -467,7 +548,17 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
       if (!art.countered) {
         for (const e of strongTargets(host, host.player, 620, 8)) {
           hit(host, e, base * 0.55, false, art);
-          ops.effect(host.player.x, host.player.y, 0.2, 0, def.color, 'line', undefined, e.x, e.y);
+          ops.effect(
+            host.player.x,
+            host.player.y,
+            0.2,
+            0,
+            def.color,
+            'sect-beam',
+            undefined,
+            e.x,
+            e.y,
+          );
         }
       }
       break;
@@ -482,7 +573,7 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
       for (const e of targetsAlive(host, art)) hit(host, e, base * 1.8, false, art);
       break;
     case 'forbidden': {
-      const target = strongTargets(host, host.player, 620, 1)[0];
+      const target = highestHp(host, host.player, 620);
       if (target) {
         hit(host, target, base * 2.4, false, art);
         ops.effect(target.x, target.y, 0.4, 0, def.color, 'lightning');
@@ -504,6 +595,14 @@ export function updateSectArt(host: SectArtHost, dt: number, ops: SectArtOps): v
       art.x = host.player.x;
       art.y = host.player.y;
     }
+    if (
+      art.targets.length === 0 &&
+      (art.id === 'crit' || art.id === 'curse' || art.id === 'soul')
+    ) {
+      art.targets = strongTargets(host, host.player, 310, art.id === 'curse' ? 8 : 3).map(
+        (e) => e.id,
+      );
+    }
     art.tickTimer += dt;
     const interval = tickInterval(art);
     while (art.tickTimer >= interval && art.activeLeft > 0) {
@@ -516,6 +615,7 @@ export function updateSectArt(host: SectArtHost, dt: number, ops: SectArtOps): v
       art.targets = [];
       art.stacks = 0;
       art.shield = 0;
+      art.angle = 0;
       art.cooldown = art.cooldownMax = sectArtCooldown(art.mastery);
     }
     return;
@@ -572,10 +672,14 @@ export function sectArtStatModifiers(art: SectArtState | null, hpRatio: number) 
   return result;
 }
 
+export function sectArtCritChance(art: SectArtState | null, enemyId: number): number {
+  if (!art || art.id !== 'crit' || !art.targets.includes(enemyId)) return 0;
+  return 0.15;
+}
+
 export function sectArtEnemyDamageBonus(art: SectArtState | null, enemyId: number): number {
   if (!art || !art.targets.includes(enemyId)) return 1;
   if (art.id === 'curse') return 1.1;
-  if (art.id === 'crit') return 1.15;
   return 1;
 }
 
@@ -589,7 +693,8 @@ export function onSectArtAfterEnemyHit(
 ): void {
   const art = host.sectArt;
   if (!art || art.activeLeft <= 0) return;
-  if (art.id === 'blood' && source !== 'altar') art.stacks = Math.min(20, art.stacks + 1);
+  if (art.id === 'blood' && source !== 'altar' && source !== 'sect:blood')
+    art.stacks = Math.min(20, art.stacks + 1);
   if (art.id === 'soul' && art.targets.includes(enemy.id) && source !== 'sect:soul') {
     const base = actualDamage * 0.12;
     for (const other of targetsAlive(host, art))
@@ -613,7 +718,8 @@ export function onSectArtEnemyKill(host: SectArtHost, _enemy: Enemy): void {
   const art = host.sectArt;
   if (!art || art.activeLeft <= 0) return;
   if (art.id === 'blood') art.stacks = Math.min(20, art.stacks + 2);
-  if (art.id === 'devour') art.stacks = Math.min(12, art.stacks + 1);
+  if (art.id === 'devour' && distance(_enemy, art) <= art.radius + _enemy.radius)
+    art.stacks = Math.min(12, art.stacks + 1);
 }
 
 export function onSectArtPickup(host: SectArtHost, ops: SectArtOps): void {
@@ -635,11 +741,14 @@ export function onSectArtPlayerHurt(
     if (art.shield <= 0) {
       art.activeLeft = 0;
       finishArt(host, art, ops);
+      art.targets = [];
+      art.stacks = 0;
+      art.angle = 0;
       art.cooldown = art.cooldownMax = sectArtCooldown(art.mastery);
     }
     return { remainingDamage: damage - absorbed, absorbed };
   }
-  if (art.id === 'bone' && !art.countered) {
+  if (art.id === 'bone' && !art.countered && host.player.hp > damage) {
     art.countered = true;
     const base = sectArtBasePower(host);
     for (const e of living(host))
@@ -675,7 +784,6 @@ export function validSectArtState(value: unknown, tribulation: boolean): boolean
     !num(art.stacks) ||
     !num(art.shield) ||
     !num(art.shieldMax) ||
-    !num(art.angle) ||
     typeof art.countered !== 'boolean'
   )
     return false;
@@ -691,6 +799,6 @@ export function validSectArtState(value: unknown, tribulation: boolean): boolean
   if ((art.shieldMax as number) > 1e7) return false;
   if ((art.stacks as number) > 64) return false;
   if ((art.step as number) > 64) return false;
-  if (Math.abs(art.angle as number) > 1e4) return false;
+  if (!finite(art.angle) || Math.abs(art.angle as number) > Math.PI * 2 + 0.1) return false;
   return true;
 }

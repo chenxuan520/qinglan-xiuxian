@@ -555,11 +555,14 @@ test('道果品第表对照实际计分档位，普通与极限说明同步', ()
   assert.ok(guide.includes(`一命问道 ×${EXTREME_SCORE_FACTOR}`));
 });
 
-test('玩法文档收录十六门镇派绝学', () => {
+test('玩法文档逐宗收录镇派绝学的名称、形式与效果', () => {
+  assert.match(gameplay, /5 阶为运转 4 秒 \+ 蓄势 20 秒/);
+  assert.match(gameplay, /10 阶为运转 5 秒 \+ 蓄势 15 秒/);
   const form = { ground: '地面', aura: '随身', target: '索敌' } as const;
   for (const art of SECT_ARTS) {
-    assert.ok(gameplay.includes(art.name), art.name);
-    assert.ok(gameplay.includes(art.effect), `${art.name} 效果`);
-    assert.ok(gameplay.includes(`| ${form[art.placement]} |`), `${art.name} 形式`);
+    const row = gameplay.split('\n').find((line) => line.includes(`| ${art.name} |`));
+    assert.ok(row, art.name);
+    assert.ok(row!.includes(`| ${form[art.placement]} |`), `${art.name} 形式`);
+    assert.ok(row!.includes(art.effect), `${art.name} 效果`);
   }
 });

@@ -142,7 +142,7 @@
 .collection-card .endless-art {
   color: #e5d095;
 }
-.collection-card.selected[disabled] {
+.collection-card[data-action='endless-passive'][disabled] {
   opacity: 0.65;
 }
 .collection-card .endless-awaken {

@@ -5,6 +5,9 @@ import { freshSave } from '../../src/core/progress.ts';
 import { SECT_ARTS, sectArtCooldown, sectArtDuration } from '../../src/battle/sect-art-data.ts';
 import {
   cloneSectArt,
+  onSectArtAfterEnemyHit,
+  onSectArtEnemyKill,
+  sectArtCritChance,
   sectArtBasePower,
   syncSectArtUnlock,
   updateSectArt,
@@ -332,6 +335,8 @@ test('validSectArtState 拒绝非法结构与天劫快照', () => {
   assert.equal(validSectArtState(art, false), true);
   assert.equal(validSectArtState(art, true), false);
   assert.equal(validSectArtState({ ...art, x: -100, y: -200 }, false), true);
+  assert.equal(validSectArtState({ ...art, angle: -1.2 }, false), true);
+  assert.equal(validSectArtState({ ...art, angle: -10 }, false), false);
   assert.equal(validSectArtState({ ...art, mastery: 4 }, false), false);
   assert.equal(validSectArtState({ ...art, id: 'x' }, false), false);
   assert.equal(validSectArtState({ ...art, activeLeft: art.duration + 1 }, false), false);
@@ -396,4 +401,187 @@ test('明镜镜光与收势对妖王的单次扣血都不超过 2.5%', () => {
   g.sectArt!.activeLeft = 0.001;
   g.update(0.02);
   assert.ok(1000 - e.hp <= 25 + 1e-6, `收势扣血 ${1000 - e.hp}`);
+});
+
+test('血河斩道收势沿宽幅路径命中多个目标', () => {
+  const g = makeGame('blood', 10);
+  const a = boss(g, 100);
+  const b = boss(g, 200);
+  b.y = 10;
+  start(g);
+  const ha = a.hp,
+    hb = b.hp;
+  g.sectArt!.activeLeft = 0.001;
+  g.update(0.02);
+  assert.ok(a.hp < ha, '主目标应受伤');
+  assert.ok(b.hp < hb, '路径上的第二目标也应受伤');
+});
+
+test('纳灵归海收势对最多 6 个不同目标各发一梭', () => {
+  const g = makeGame('magnet', 10);
+  const targets = Array.from({ length: 6 }, (_, i) => {
+    const e = boss(g, 60 + i * 30);
+    e.y = i * 8;
+    return e;
+  });
+  start(g);
+  const hp = targets.map((e) => e.hp);
+  g.sectArt!.stacks = 14;
+  g.sectArt!.activeLeft = 0.001;
+  g.update(0.02);
+  targets.forEach((e, i) => assert.ok(e.hp < hp[i], `第 ${i + 1} 个目标应中梭`));
+});
+
+test('明镜破绽提供 15% 暴击率，非标记目标没有加成', () => {
+  const g = makeGame('crit', 10);
+  const a = boss(g, 100);
+  const b = boss(g, 150);
+  g.sectArt!.targets = [a.id];
+  assert.equal(sectArtCritChance(g.sectArt, a.id), 0.15);
+  assert.equal(sectArtCritChance(g.sectArt, b.id), 0);
+});
+
+test('不动金身完全吸收伤害时不触发受伤事件', () => {
+  const g = makeGame('guard', 10);
+  let hurt = 0;
+  g.onEvent = (name: string) => {
+    if (name === 'hurt') hurt++;
+  };
+  g.sectArt!.cooldown = 0;
+  updateSectArt(g, 0.01, quietOps);
+  g.player.invincible = 0;
+  g.player.hp = g.player.maxHp;
+  const before = g.player.hp;
+  g.hurtPlayer(10);
+  assert.equal(g.player.hp, before);
+  assert.equal(hurt, 0);
+});
+
+test('炼魂夺魄的抽魂回血走 heal 并遵守蚀体禁疗', () => {
+  const g = makeGame('devour', 10);
+  boss(g, 100);
+  let heals = 0;
+  const proto = Object.getPrototypeOf(g);
+  const heal = proto.heal;
+  (g as unknown as { heal: (amount: number) => void }).heal = (amount: number) => {
+    heals++;
+    return heal.call(g, amount);
+  };
+  g.corroded = 5;
+  g.player.hp = g.player.maxHp * 0.5;
+  start(g);
+  g.sectArt!.tickTimer = 0.5;
+  g.update(0.02);
+  assert.ok(heals > 0, '炼魂应调用 heal');
+});
+
+test('周天 aura 半径不随面积词条放大，固定为 160', () => {
+  const g = makeGame('haste', 10);
+  g.passives.area = 5;
+  start(g);
+  assert.equal(g.sectArt!.radius, 160);
+});
+
+test('紫气收势只打 310 内血量最高的目标', () => {
+  const g = makeGame('spirit', 10);
+  const low = boss(g, 100);
+  const high = boss(g, 200);
+  low.hp = low.maxHp = 1e9;
+  high.hp = high.maxHp = 2e9;
+  start(g);
+  const lowHp = low.hp,
+    highHp = high.hp;
+  g.sectArt!.activeLeft = 0.001;
+  g.update(0.02);
+  assert.ok(high.hp < highHp, '远处最高血量目标应受伤（旧实现会选最近）');
+  assert.equal(low.hp, lowHp, '近处低血目标不结算收势');
+
+  const outside = makeGame('spirit', 10);
+  const near = boss(outside, 100);
+  const far = boss(outside, 400);
+  near.hp = near.maxHp = 1e9;
+  far.hp = far.maxHp = 2e9;
+  start(outside);
+  const farHp = far.hp,
+    nearHp = near.hp;
+  outside.sectArt!.activeLeft = 0.001;
+  outside.update(0.02);
+  assert.equal(far.hp, farHp, '310 外目标不应被收势选中');
+  assert.ok(near.hp < nearHp, '310 内目标应结算');
+});
+
+test('周天运转按 300 内随机目标落星，而非固定最近', () => {
+  const g = makeGame('haste', 10);
+  const far = boss(g, 250);
+  const near = boss(g, 100);
+  g.random = () => 0;
+  start(g);
+  const farHp = far.hp,
+    nearHp = near.hp;
+  g.sectArt!.tickTimer = 0.65;
+  g.update(0.02);
+  assert.ok(far.hp < farHp, 'random=0 应选池内第一个（远处）');
+  assert.equal(near.hp, nearHp, '最近目标不应被固定选中');
+});
+
+test('逆命 tick 选最近强敌，而非远处妖王优先', () => {
+  const g = makeGame('forbidden', 10);
+  const elite = g.spawnEnemy(41, true, false, { x: 50, y: 0 }, 6);
+  elite.hp = elite.maxHp = 1e9;
+  elite.speed = 0;
+  elite.cooldown = 99999;
+  const bossFar = boss(g, 500);
+  start(g);
+  const eliteHp = elite.hp,
+    bossHp = bossFar.hp;
+  g.sectArt!.tickTimer = 0.9;
+  g.update(0.02);
+  assert.ok(elite.hp < eliteHp, '最近精英应被选中');
+  assert.equal(bossFar.hp, bossHp, '远处妖王不应优先');
+});
+
+test('大庚地面落点选最近的妖王/精英，而非远处妖王', () => {
+  const g = makeGame('power', 10);
+  const elite = g.spawnEnemy(41, true, false, { x: 10, y: 0 }, 6);
+  elite.hp = elite.maxHp = 1e9;
+  elite.speed = 0;
+  elite.cooldown = 99999;
+  const bossFar = boss(g, 219);
+  start(g);
+  assert.ok(Math.abs(g.sectArt!.x - elite.x) < 1, '应落在最近精英');
+  assert.ok(Math.abs(bossFar.x - elite.x) > 1);
+});
+
+test('纳灵按 0.35 秒节拍牵引 340 内掉落', () => {
+  const g = makeGame('magnet', 10);
+  start(g);
+  const drop = { x: g.player.x + 300, y: g.player.y, kind: 'xp', value: 1, pull: false } as const;
+  g.pickups = [{ ...drop }];
+  g.time = 0.2;
+  g.updatePickups(0.01);
+  assert.equal(g.pickups[0].pull, false, '0.2 秒时尚未到牵引节拍');
+  g.time = 0.4;
+  g.updatePickups(0.01);
+  assert.equal(g.pickups[0].pull, true, '0.4 秒应触发牵引');
+});
+
+test('炼魂只在阵内斩妖叠魄；血煞自身跳伤不叠层', () => {
+  const devour = makeGame('devour', 10);
+  const inside = boss(devour, 80);
+  const outside = boss(devour, 900);
+  devour.sectArt!.activeLeft = 1;
+  devour.sectArt!.stacks = 0;
+  onSectArtEnemyKill(devour, inside);
+  assert.equal(devour.sectArt!.stacks, 1);
+  onSectArtEnemyKill(devour, outside);
+  assert.equal(devour.sectArt!.stacks, 1);
+
+  const blood = makeGame('blood', 10);
+  const e = boss(blood, 100);
+  blood.sectArt!.activeLeft = 1;
+  blood.sectArt!.stacks = 0;
+  onSectArtAfterEnemyHit(blood, e, 100, false, 'sect:blood', quietOps);
+  assert.equal(blood.sectArt!.stacks, 0);
+  onSectArtAfterEnemyHit(blood, e, 100, false, 'sword', quietOps);
+  assert.equal(blood.sectArt!.stacks, 1);
 });

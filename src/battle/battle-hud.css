@@ -743,6 +743,10 @@
     padding: 2px;
     gap: 0;
   }
+  .compact-loadout .sect-art-meter {
+    top: 0;
+    bottom: auto;
+  }
   .compact-loadout .passive-slots .icon {
     width: 100%;
     height: auto;

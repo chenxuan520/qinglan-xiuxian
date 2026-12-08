@@ -67,6 +67,7 @@ import {
   onSectArtEnemyKill,
   onSectArtPickup,
   onSectArtPlayerHurt,
+  sectArtCritChance,
   sectArtEnemyDamageBonus,
   sectArtStatModifiers,
   syncSectArtUnlock,
@@ -286,6 +287,7 @@ export class Game {
   sectArt: SectArtState | null = null;
   #curseBurstAt = new Map<number, number>();
   #sectSlowedShots = new WeakSet<Shot>();
+  #magnetPullAt = 0;
   #sectArtOps: SectArtOps = {
     effect: (x, y, life, radius, color, kind, text, x2, y2) =>
       this.#effect(x, y, life, radius, color, kind, text, x2, y2),
@@ -2442,10 +2444,12 @@ export class Game {
     for (const item of this.pickups) {
       if (this.corroded > 0 && item.kind === 'heal') continue;
       const d = distance(item, p);
-      const magnet =
-        this.sectArt?.id === 'magnet' && this.sectArt.activeLeft > 0
-          ? Math.max(s.magnet, 340)
-          : s.magnet;
+      const magnetActive = this.sectArt?.id === 'magnet' && this.sectArt.activeLeft > 0;
+      if (magnetActive && this.time - this.#magnetPullAt >= 0.35) {
+        this.#magnetPullAt = this.time;
+        for (const drop of this.pickups) if (distance(drop, p) <= 340) drop.pull = true;
+      }
+      const magnet = s.magnet;
       if (d < magnet || item.pull) {
         item.pull = true;
         const step = Math.min(d, (360 + (d > 300 ? 500 : 0)) * dt);
@@ -2775,6 +2779,9 @@ export class Game {
   #rootGuarded(e: Enemy) {
     return bossGuardedByHearts(this.enemies, e.id);
   }
+  sectArtCritChance(e: Enemy) {
+    return sectArtCritChance(this.sectArt, e.id);
+  }
   hitEnemy(e: Enemy, damage: number, crit = false, source = 'other', attack?: BossAttack) {
     if (e.dead || (source === 'altar' && e.boss)) return;
     damage *= sectArtEnemyDamageBonus(this.sectArt, e.id);
@@ -3086,7 +3093,6 @@ export class Game {
       this.#effect(this.player.x, this.player.y, 0.35, 45, '#e2c286', 'pulse');
       if (total <= 0) {
         this.player.invincible = 0.5;
-        this.onEvent('hurt');
         return;
       }
     }

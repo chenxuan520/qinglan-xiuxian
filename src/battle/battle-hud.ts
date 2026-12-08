@@ -135,6 +135,10 @@ export class SovereignRecoveryNotice {
 
 export class BattleHud {
   private lastLoadout = '';
+  private sectSlot: HTMLElement | null = null;
+  private sectProgress = -1;
+  private sectActive = '';
+  private sectReady = '';
   private compact = false;
   private readonly ui: HTMLDivElement;
   private readonly save: SaveData;
@@ -303,6 +307,10 @@ export class BattleHud {
     ]);
     if (loadout !== this.lastLoadout) {
       this.lastLoadout = loadout;
+      this.sectSlot = null;
+      this.sectProgress = -1;
+      this.sectActive = '';
+      this.sectReady = '';
       document.getElementById('equipped-slots')!.innerHTML = Array.from(
         { length: this.compact ? game.weapons.length : 6 },
         (_, i) => {
@@ -344,18 +352,47 @@ export class BattleHud {
     this.layout.update();
   }
   private updateSectArtSlot(game: Game) {
-    const el = document.querySelector<HTMLElement>('#passive-slots .sect-art-slot');
     const art = game.sectArt;
-    if (!el || !art) return;
+    if (!art) {
+      if (this.sectSlot) {
+        this.sectSlot.style.boxShadow = '';
+        this.sectSlot.style.removeProperty('--sp');
+        this.sectSlot = null;
+        this.sectProgress = -1;
+        this.sectActive = '';
+        this.sectReady = '';
+      }
+      return;
+    }
+    if (!this.sectSlot || !this.sectSlot.isConnected) {
+      this.sectSlot = document.querySelector<HTMLElement>('#passive-slots .sect-art-slot');
+      this.sectProgress = -1;
+      this.sectActive = '';
+      this.sectReady = '';
+    }
+    const el = this.sectSlot;
+    if (!el) return;
     const active = art.activeLeft > 0;
     const progress = active
       ? 100
       : art.cooldownMax > 0
         ? Math.max(0, Math.min(100, (1 - art.cooldown / art.cooldownMax) * 100))
         : 0;
-    el.dataset.sectActive = active ? 'true' : 'false';
-    el.style.boxShadow = active ? 'inset 0 0 0 1px #e5d095' : '';
-    el.dataset.sectReady = !active && art.cooldown <= 1.5 ? 'true' : 'false';
-    el.style.setProperty('--sp', `${Math.round(progress)}%`);
+    const pct = Math.round(progress);
+    if (pct !== this.sectProgress) {
+      el.style.setProperty('--sp', `${pct}%`);
+      this.sectProgress = pct;
+    }
+    const activeMark = active ? 'true' : 'false';
+    if (activeMark !== this.sectActive) {
+      el.dataset.sectActive = activeMark;
+      el.style.boxShadow = active ? 'inset 0 0 0 1px #e5d095' : '';
+      this.sectActive = activeMark;
+    }
+    const readyMark = !active && art.cooldown <= 1.5 ? 'true' : 'false';
+    if (readyMark !== this.sectReady) {
+      el.dataset.sectReady = readyMark;
+      this.sectReady = readyMark;
+    }
   }
 }
