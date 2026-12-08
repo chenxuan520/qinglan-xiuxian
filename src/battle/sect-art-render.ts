@@ -402,8 +402,15 @@ function flameWheel(
   }
 }
 
-function rune(c: CanvasRenderingContext2D, x: number, y: number, size: number, color: string) {
-  c.strokeStyle = hexAlpha(color, 0.9);
+function rune(
+  c: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  size: number,
+  color: string,
+  alpha = 0.9,
+) {
+  c.strokeStyle = hexAlpha(color, alpha);
   c.lineWidth = 1.2;
   c.beginPath();
   c.moveTo(x - size, y + size);
@@ -903,9 +910,12 @@ function drawTargetLinks(c: CanvasRenderingContext2D, game: Game, art: SectArtSt
 function drawDevourThreads(c: CanvasRenderingContext2D, game: Game, art: SectArtState) {
   if (art.id !== 'devour') return;
   const def = sectArtInfo(art.id)!;
+  let drawn = 0;
   for (const e of game.enemies) {
+    if (drawn >= 14) break;
     if (e.dead || e.illusionOf !== undefined) continue;
     if (Math.hypot(e.x - art.x, e.y - art.y) > art.radius + e.radius) continue;
+    drawn++;
     const strands = art.mastery >= PERFECT ? 2 : 1;
     for (let k = 0; k < strands; k++) {
       glowStroke(
@@ -1016,7 +1026,7 @@ function drawFinisher(
       }
       break;
     case 'curse':
-      rune(c, e.x, e.y - e.radius - 10, 9, color);
+      rune(c, e.x, e.y - 28, 9, color, a);
       for (let i = 0; i < 7; i++) {
         const ang = (i / 7) * TAU + (reducedMotion ? 0 : p * 2);
         c.fillStyle = hexAlpha(color, a * 0.8);
@@ -1095,10 +1105,18 @@ function drawEffect(
     }
     case 'sect-opening': {
       c.globalCompositeOperation = 'lighter';
-      c.fillStyle = hexAlpha(color, a * 0.14);
-      c.fillRect(e.x - 8, e.y - 130, 16, 260);
-      c.fillStyle = hexAlpha('#fff8de', a * 0.22);
-      c.fillRect(e.x - 2, e.y - 130, 4, 260);
+      const curtain = c.createLinearGradient(e.x, e.y - 130, e.x, e.y + 130);
+      curtain.addColorStop(0, hexAlpha(color, 0));
+      curtain.addColorStop(0.5, hexAlpha(color, a * 0.16));
+      curtain.addColorStop(1, hexAlpha(color, 0));
+      c.fillStyle = curtain;
+      c.fillRect(e.x - 10, e.y - 130, 20, 260);
+      const core = c.createLinearGradient(e.x, e.y - 130, e.x, e.y + 130);
+      core.addColorStop(0, hexAlpha('#fff8de', 0));
+      core.addColorStop(0.5, hexAlpha('#fff8de', a * 0.26));
+      core.addColorStop(1, hexAlpha('#fff8de', 0));
+      c.fillStyle = core;
+      c.fillRect(e.x - 3, e.y - 130, 6, 260);
       c.globalCompositeOperation = 'source-over';
       ring(c, e.x, e.y, e.radius * (0.2 + p * 0.8), color, 2 * (1 - p) + 0.6, a * 0.8);
       break;
@@ -1307,15 +1325,6 @@ export function drawSectArtOverlay(
             c.lineTo(e.x + Math.cos(a) * r1, e.y + Math.sin(a) * r1);
             c.stroke();
           }
-          const s = 26;
-          c.strokeStyle = hexAlpha('#ffffff', 0.7);
-          c.lineWidth = 1.4;
-          c.beginPath();
-          c.moveTo(e.x - s, e.y - s);
-          c.lineTo(e.x + s, e.y + s);
-          c.moveTo(e.x - s, e.y + s);
-          c.lineTo(e.x + s, e.y - s);
-          c.stroke();
         } else if (art.id === 'curse') {
           rune(c, e.x, e.y - 32, 10, def.color);
           const phase = reducedMotion ? 0.5 : (time * 0.8) % 1;

@@ -244,22 +244,25 @@ test('明镜破绽只提升非 sect: 来源命中', () => {
   assert.ok(bh - boosted.hp > sh - skipped.hp, '普通来源应被提升为暴击，sect: 来源不应');
 });
 
-test('纳灵收势跳过假影与 560 射程外目标', () => {
+test('纳灵收势跳过假影，命中 420–560 内目标并排除 560 外', () => {
   const g = makeGame('magnet', 10);
   const illusion = boss(g, 50);
   illusion.illusionOf = 1;
+  const mid = boss(g, 500);
   const far = boss(g, 600);
   const near = boss(g, 120);
   start(g);
   const ih = illusion.hp,
     fh = far.hp,
-    nh = near.hp;
+    nh = near.hp,
+    mh = mid.hp;
   g.sectArt!.stacks = 0;
   g.sectArt!.activeLeft = 0.001;
   g.update(0.02);
   assert.equal(illusion.hp, ih);
   assert.equal(far.hp, fh);
-  assert.ok(near.hp < nh);
+  assert.ok(near.hp < nh, '近处目标应中梭');
+  assert.ok(mid.hp < mh, '420–560 内目标应中梭（旧 420 射程会漏）');
 });
 
 test('纳灵归海在藤缠时不能拾取，也不产生灵梭', () => {
@@ -604,17 +607,20 @@ test('大庚地面落点取玩家与最近强敌中点并限偏 140', () => {
   assert.ok(Math.abs(g.sectArt!.x - bossFar.x) > 1, '不应压到远处妖王');
 });
 
-test('纳灵按 0.35 秒节拍牵引 520 内掉落', () => {
+test('纳灵按 0.35 秒节拍牵引 340–520 内掉落并排除 520 外', () => {
   const g = makeGame('magnet', 10);
   start(g);
-  const drop = { x: g.player.x + 300, y: g.player.y, kind: 'xp', value: 1, pull: false } as const;
-  g.pickups = [{ ...drop }];
+  g.pickups = [
+    { x: g.player.x + 480, y: g.player.y, kind: 'xp', value: 1, pull: false },
+    { x: g.player.x + 560, y: g.player.y, kind: 'xp', value: 1, pull: false },
+  ];
   g.time = 0.2;
   g.updatePickups(0.01);
   assert.equal(g.pickups[0].pull, false, '0.2 秒时尚未到牵引节拍');
   g.time = 0.4;
   g.updatePickups(0.01);
-  assert.equal(g.pickups[0].pull, true, '0.4 秒应触发牵引');
+  assert.equal(g.pickups[0].pull, true, '480 应被牵引（旧 340 会漏）');
+  assert.equal(g.pickups[1].pull, false, '560 超过 520 不应被牵引');
 });
 
 test('炼魂只在阵内斩妖叠魄；血煞自身跳伤不叠层', () => {

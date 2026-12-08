@@ -9,6 +9,9 @@ export const SECT_ART_BOSS_CAP = 0.025;
 export const SECT_ART_GROUND_MAX = 440;
 /** 随身法相的最大半径。 */
 export const SECT_ART_AURA_MAX = 360;
+/** 地面落点搜索最近强敌的半径与距玩家的最大偏移。 */
+export const SECT_ART_GROUND_SEARCH_RANGE = 280;
+export const SECT_ART_GROUND_OFFSET_MAX = 140;
 /** 索敌/牵连类的固定索敌半径，不吃范围词条。 */
 export const SECT_ART_TARGET_RADIUS = 460;
 /** 子招式溅射半径。 */

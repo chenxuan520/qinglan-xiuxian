@@ -11,6 +11,8 @@ import {
   SECT_ART_BOSS_CAP,
   SECT_ART_CURSE_CHAIN_RADIUS,
   SECT_ART_GROUND_MAX,
+  SECT_ART_GROUND_OFFSET_MAX,
+  SECT_ART_GROUND_SEARCH_RANGE,
   SECT_ART_GUARD_FINISH_RADIUS,
   SECT_ART_INITIAL_COOLDOWN,
   SECT_ART_MAGNET_STRIKE_RANGE,
@@ -234,12 +236,12 @@ function placeArt(host: SectArtHost, art: SectArtState): void {
   if (def.placement === 'ground') {
     art.radius = Math.min(SECT_ART_GROUND_MAX, def.radius * scale);
     // 落点取玩家指向最近强敌的中点，且距玩家偏移不超过 140px，保证大阵同时包住玩家与目标。
-    const target = nearestStrong(host, host.player, 280);
+    const target = nearestStrong(host, host.player, SECT_ART_GROUND_SEARCH_RANGE);
     if (target) {
       const dx = target.x - host.player.x;
       const dy = target.y - host.player.y;
       const d = Math.hypot(dx, dy) || 1;
-      const offset = Math.min(140, d / 2);
+      const offset = Math.min(SECT_ART_GROUND_OFFSET_MAX, d / 2);
       art.x = host.player.x + (dx / d) * offset;
       art.y = host.player.y + (dy / d) * offset;
     } else {
@@ -452,7 +454,7 @@ function tickArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void {
       const target = nearestStrong(host, host.player, 620);
       if (target) {
         hit(host, target, base * 0.8, false, art);
-        ops.effect(target.x, target.y, 0.4, 0, def.color, 'sect-thunder');
+        ops.effect(target.x, target.y, 0.4, 65, def.color, 'sect-thunder');
       }
       break;
     }
@@ -544,7 +546,14 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
           : base;
         for (let i = 0; i < 3; i++) {
           host.hitEnemy(target, Math.min(base, each), false, `sect:${art.id}`);
-          ops.effect(target.x, target.y, 0.4, SECT_ART_SPLASH_RADIUS, def.color, 'sect-thunder');
+          ops.effect(
+            target.x + (i - 1) * 30,
+            target.y,
+            0.4,
+            SECT_ART_SPLASH_RADIUS,
+            def.color,
+            'sect-thunder',
+          );
         }
       }
       break;
@@ -634,7 +643,7 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
       const target = highestHp(host, host.player, 620);
       if (target) {
         hit(host, target, base * 2.4, false, art);
-        ops.effect(target.x, target.y, 0.4, 0, def.color, 'sect-thunder');
+        ops.effect(target.x, target.y, 0.4, 65, def.color, 'sect-thunder');
       }
       break;
     }
