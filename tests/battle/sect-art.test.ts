@@ -204,13 +204,62 @@ test('岁木长青与炼魂夺魄的回血遵守蚀体禁疗', () => {
   g.corroded = 5;
   g.player.hp = g.player.maxHp * 0.5;
   start(g);
-  const before = g.player.hp;
   for (let t = 0; t < 1.1; t += 0.02) g.update(0.02);
   assert.ok(heals > 0, '岁木应调用 heal');
   const afterRegen = g.player.hp;
   heal.call(g, g.player.maxHp * 0.5);
   assert.equal(g.player.hp, afterRegen, '蚀体期间 heal 不回血');
-  void before;
+});
+
+test('明镜破绽让全部法宝分支的非暴击命中也有 15% 转暴击', () => {
+  const g = makeGame('crit', 10);
+  const marked = boss(g, 100);
+  const normal = boss(g, 150);
+  g.sectArt!.activeLeft = 1;
+  g.sectArt!.targets = [marked.id];
+  g.random = () => 0;
+  const mh = marked.hp,
+    nh = normal.hp;
+  g.hitEnemy(marked, 1000, false, 'sword');
+  g.hitEnemy(normal, 1000, false, 'sword');
+  assert.ok(mh - marked.hp > nh - normal.hp, '标记目标应被提升为真实暴击');
+});
+
+test('明镜破绽只提升非 sect: 来源命中', () => {
+  const g = makeGame('crit', 10);
+  const boosted = g.spawnEnemy(1, false, false, { x: 100, y: 0 });
+  const skipped = g.spawnEnemy(1, false, false, { x: 140, y: 0 });
+  for (const e of [boosted, skipped]) {
+    e.hp = e.maxHp = 1e9;
+    e.speed = 0;
+    e.cooldown = e.pursuitCooldown = 99999;
+  }
+  g.sectArt!.activeLeft = 1;
+  g.sectArt!.targets = [boosted.id, skipped.id];
+  g.random = () => 0;
+  const bh = boosted.hp,
+    sh = skipped.hp;
+  g.hitEnemy(boosted, 1000, false, 'sword');
+  g.hitEnemy(skipped, 1000, false, 'sect:crit');
+  assert.ok(bh - boosted.hp > sh - skipped.hp, '普通来源应被提升为暴击，sect: 来源不应');
+});
+
+test('纳灵收势跳过假影与 420 射程外目标', () => {
+  const g = makeGame('magnet', 10);
+  const illusion = boss(g, 50);
+  illusion.illusionOf = 1;
+  const far = boss(g, 500);
+  const near = boss(g, 120);
+  start(g);
+  const ih = illusion.hp,
+    fh = far.hp,
+    nh = near.hp;
+  g.sectArt!.stacks = 0;
+  g.sectArt!.activeLeft = 0.001;
+  g.update(0.02);
+  assert.equal(illusion.hp, ih);
+  assert.equal(far.hp, fh);
+  assert.ok(near.hp < nh);
 });
 
 test('纳灵归海在藤缠时不能拾取，也不产生灵梭', () => {

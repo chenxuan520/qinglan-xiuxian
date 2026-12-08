@@ -344,7 +344,20 @@ function tickArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void {
         if (within(e, art, art.radius + e.radius)) e.slow = Math.max(e.slow, 0.6);
       break;
     case 'crit':
-      for (const e of targetsAlive(host, art)) hit(host, e, base * 0.85, true, art);
+      for (const e of targetsAlive(host, art)) {
+        ops.effect(
+          host.player.x,
+          host.player.y,
+          0.18,
+          0,
+          def.color,
+          'sect-beam',
+          undefined,
+          e.x,
+          e.y,
+        );
+        hit(host, e, base * 0.85, true, art);
+      }
       break;
     case 'magnet':
       launchShuttle(host, art, ops);
@@ -470,9 +483,7 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
       }
       break;
     case 'magnet': {
-      const targets = living(host)
-        .sort((a, b) => distance(a, host.player) - distance(b, host.player))
-        .slice(0, 6);
+      const targets = nearestByDistance(host, host.player, 6, 420);
       for (const e of targets) {
         ops.effect(
           host.player.x,

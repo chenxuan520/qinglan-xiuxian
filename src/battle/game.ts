@@ -2447,7 +2447,9 @@ export class Game {
       const magnetActive = this.sectArt?.id === 'magnet' && this.sectArt.activeLeft > 0;
       if (magnetActive && this.time - this.#magnetPullAt >= 0.35) {
         this.#magnetPullAt = this.time;
-        for (const drop of this.pickups) if (distance(drop, p) <= 340) drop.pull = true;
+        for (const drop of this.pickups)
+          if (distance(drop, p) <= 340 && !(this.corroded > 0 && drop.kind === 'heal'))
+            drop.pull = true;
       }
       const magnet = s.magnet;
       if (d < magnet || item.pull) {
@@ -2779,12 +2781,15 @@ export class Game {
   #rootGuarded(e: Enemy) {
     return bossGuardedByHearts(this.enemies, e.id);
   }
-  sectArtCritChance(e: Enemy) {
-    return sectArtCritChance(this.sectArt, e.id);
-  }
   hitEnemy(e: Enemy, damage: number, crit = false, source = 'other', attack?: BossAttack) {
     if (e.dead || (source === 'altar' && e.boss)) return;
     damage *= sectArtEnemyDamageBonus(this.sectArt, e.id);
+    // 明镜破绽：所有玩家伤害对标记目标按 15% 概率转为真实暴击，覆盖全部法宝分支。
+    const chance = sectArtCritChance(this.sectArt, e.id);
+    if (!crit && !source.startsWith('sect:') && chance > 0 && this.random() < chance) {
+      crit = true;
+      damage *= this.stats.criticalDamage;
+    }
     if (crit && this.sectArt?.id === 'crit' && this.sectArt.targets.includes(e.id)) {
       const critDamage = this.stats.criticalDamage;
       damage *= (critDamage + 0.25) / critDamage;

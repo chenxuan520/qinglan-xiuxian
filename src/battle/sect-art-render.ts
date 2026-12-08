@@ -221,7 +221,7 @@ function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number,
       const count = art.mastery >= SECT_ART_PERFECT_MASTERY ? 8 : 6;
       const spin = motion ? time * 0.35 : 0;
       // 外飞插定：剑桩从阵外飞入，落定后拉出金丝网。
-      const settle = Math.min(1, p / 0.35);
+      const settle = p;
       const postR = art.radius * (1.45 - 0.45 * settle);
       const posts: { x: number; y: number }[] = [];
       for (let i = 0; i < count; i++) {
@@ -243,6 +243,13 @@ function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number,
         c.moveTo(a.x, a.y);
         c.lineTo(b.x, b.y);
         c.stroke();
+        if (art.mastery >= SECT_ART_PERFECT_MASTERY) {
+          const star = posts[(i + 2) % posts.length];
+          c.beginPath();
+          c.moveTo(a.x, a.y);
+          c.lineTo(star.x, star.y);
+          c.stroke();
+        }
       }
       for (let i = 0; i < count; i++) {
         const a = spin + (i / count) * TAU;
@@ -334,7 +341,7 @@ function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number,
       for (let i = 0; i < loops; i++) {
         c.beginPath();
         for (let t = 0; t <= 40; t++) {
-          const a = (motion ? time : 0) + t * 0.22 + i * Math.PI;
+          const a = (motion ? time : 0) + t * 0.22 + i * (TAU / loops);
           const r = art.radius * (0.15 + (t / 40) * 0.75);
           const x = art.x + Math.cos(a) * r,
             y = art.y + Math.sin(a) * r;
@@ -472,7 +479,7 @@ function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number,
 
 function drawTargetLinks(c: CanvasRenderingContext2D, game: Game, art: SectArtState) {
   const def = sectArtInfo(art.id)!;
-  if (def.placement !== 'target' || art.id === 'spirit') return;
+  if (def.placement !== 'target' || art.id === 'spirit' || art.id === 'crit') return;
   const live = art.targets
     .map((id) => game.enemies.find((enemy) => enemy.id === id && !enemy.dead))
     .filter((e): e is NonNullable<typeof e> => !!e);
@@ -578,6 +585,7 @@ export function drawSectArtOverlay(
   reducedMotion: boolean,
 ) {
   const art = game.sectArt;
+  if (game.tribulation) return;
   c.save();
   c.textAlign = 'center';
   for (const e of game.effects) {
@@ -637,7 +645,7 @@ export function drawSectArtOverlay(
           c.stroke();
           if (art.mastery >= SECT_ART_PERFECT_MASTERY)
             for (let k = 0; k < 7; k++) {
-              const a = (k / 7) * TAU + time * 0.3;
+              const a = (k / 7) * TAU + (reducedMotion ? 0 : time * 0.3);
               c.fillStyle = hexAlpha(def.color, 0.8);
               c.fillRect(e.x + Math.cos(a) * 18 - 1.5, e.y - 28 + Math.sin(a) * 18 - 1.5, 3, 3);
             }

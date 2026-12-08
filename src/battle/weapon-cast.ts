@@ -15,7 +15,6 @@ type WeaponCastHost = Pick<
   | 'onEvent'
   | 'weaponHitDamage'
   | 'hitEnemy'
-  | 'sectArtCritChance'
 >;
 
 export interface WeaponCastOps {
@@ -81,8 +80,7 @@ export function castWeapon(host: WeaponCastHost, w: Weapon, ops: WeaponCastOps):
       : undefined;
   const attack = (): BossAttack | undefined => (volley ? { volley, multipliers: {} } : undefined);
   const launch = (angle: number, from: Point = p, options: Partial<Shot> = {}) => {
-    const crit =
-      host.random() < Math.min(0.85, s.crit + (target ? host.sectArtCritChance(target) : 0));
+    const crit = host.random() < s.crit;
     host.shots.push({
       x: from.x,
       y: from.y,
