@@ -621,6 +621,15 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
             e.y,
           );
         }
+        ops.effect(
+          host.player.x,
+          host.player.y,
+          0.5,
+          SECT_ART_BONE_COUNTER_RADIUS,
+          def.color,
+          'sect-finisher',
+          art.id,
+        );
       }
       break;
     case 'devour':

@@ -292,24 +292,34 @@ function starPlatform(
   rot: number,
   upgrade: boolean,
 ) {
+  const cy = y - 22;
   const rx = upgrade ? 82 : 70,
     ry = upgrade ? 32 : 27;
   glowStroke(
     c,
     () => {
       c.beginPath();
-      c.ellipse(x, y, rx, ry, 0, 0, TAU);
+      c.ellipse(x, cy, rx, ry, 0, 0, TAU);
     },
     color,
     1.6,
-    0.7,
+    0.72,
   );
+  // 舒展紫气长弧
+  for (let i = 0; i < 2; i++) {
+    c.strokeStyle = hexAlpha(color, 0.44 - i * 0.14);
+    c.lineWidth = 2 - i * 0.6;
+    c.beginPath();
+    c.moveTo(x - rx * 1.15, cy + 6);
+    c.quadraticCurveTo(x - rx * 0.2, cy - 46 - i * 12, x + rx * 1.4, cy - 6 - i * 10);
+    c.stroke();
+  }
   const count = upgrade ? 8 : 4;
   for (let i = 0; i < count; i++) {
     const a = rot + (i / count) * TAU;
     const px = x + Math.cos(a) * rx * 0.86,
-      py = y + Math.sin(a) * ry * 0.86;
-    c.fillStyle = hexAlpha(color, 0.9);
+      py = cy + Math.sin(a) * ry * 0.86;
+    c.fillStyle = hexAlpha(color, 0.92);
     c.beginPath();
     c.moveTo(px, py - 7);
     c.lineTo(px + 5, py);
@@ -326,15 +336,15 @@ function starPlatform(
       },
       color,
       1,
-      0.4,
+      0.42,
     );
   }
   // 云纹
   for (let i = 0; i < (upgrade ? 6 : 4); i++) {
     const a = rot * 0.5 + (i / (upgrade ? 6 : 4)) * TAU;
     const px = x + Math.cos(a) * rx * 0.5,
-      py = y + Math.sin(a) * ry * 0.5;
-    c.strokeStyle = hexAlpha(color, 0.45);
+      py = cy + Math.sin(a) * ry * 0.5;
+    c.strokeStyle = hexAlpha(color, 0.48);
     c.lineWidth = 1;
     c.beginPath();
     c.arc(px, py, 12, 0, Math.PI * 1.4);
@@ -526,87 +536,68 @@ function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number,
           dy: Math.sin(a),
         });
       }
-      // 外环金丝
+      // 外环金丝（单笔）；放射、相邻与星芒各合并成一条路径以减少 lighter 次数。
+      ring(c, art.x, art.y, art.radius * Math.max(0.2, settle), color, 1.3, 0.55);
       glowStroke(
         c,
         () => {
           c.beginPath();
-          c.arc(art.x, art.y, art.radius * Math.max(0.2, settle), 0, TAU);
-        },
-        color,
-        1.3,
-        0.6,
-      );
-      for (const post of posts) {
-        glowStroke(
-          c,
-          () => {
-            c.beginPath();
+          for (const post of posts) {
             c.moveTo(art.x, art.y);
             c.lineTo(post.x, post.y);
-          },
-          color,
-          0.7,
-          0.35,
-        );
-      }
-      for (let i = 0; i < posts.length; i++) {
-        const a = posts[i],
-          b = posts[(i + 1) % posts.length],
-          star2 = posts[(i + 2) % posts.length],
-          star3 = posts[(i + 3) % posts.length];
-        glowStroke(
-          c,
-          () => {
-            c.beginPath();
+          }
+        },
+        color,
+        0.7,
+        0.32,
+      );
+      glowStroke(
+        c,
+        () => {
+          c.beginPath();
+          for (let i = 0; i < posts.length; i++) {
+            const a = posts[i];
+            const b = posts[(i + 1) % posts.length];
             c.moveTo(a.x, a.y);
             c.lineTo(b.x, b.y);
-          },
-          color,
-          0.9,
-          0.5,
-        );
-        // 5 阶起：隔点交织星芒
-        glowStroke(
-          c,
-          () => {
-            c.beginPath();
+          }
+        },
+        color,
+        0.9,
+        0.45,
+      );
+      glowStroke(
+        c,
+        () => {
+          c.beginPath();
+          for (let i = 0; i < posts.length; i++) {
+            const a = posts[i];
+            const star = posts[(i + 2) % posts.length];
             c.moveTo(a.x, a.y);
-            c.lineTo(star2.x, star2.y);
-          },
-          color,
-          0.7,
-          0.42,
-          '#fff2c4',
-        );
-        if (art.mastery >= PERFECT) {
-          glowStroke(
-            c,
-            () => {
-              c.beginPath();
-              c.moveTo(a.x, a.y);
-              c.lineTo(star3.x, star3.y);
-            },
-            color,
-            0.6,
-            0.32,
-          );
-          // 淡金雷电折线丝
-          const mx = (a.x + star2.x) / 2 + Math.sin(i) * 10;
-          const my = (a.y + star2.y) / 2 + Math.cos(i) * 10;
-          glowStroke(
-            c,
-            () => {
-              c.beginPath();
-              c.moveTo(a.x, a.y);
-              c.lineTo(mx, my);
-              c.lineTo(star2.x, star2.y);
-            },
-            '#f6e59a',
-            0.7,
-            0.4,
-          );
+            c.lineTo(star.x, star.y);
+          }
+        },
+        color,
+        0.7,
+        0.4,
+        '#fff2c4',
+      );
+      if (art.mastery >= PERFECT) {
+        // 10 阶隔三点内星芒 + 雷电折线，合并为普通描边以控制帧耗。
+        c.strokeStyle = hexAlpha(color, 0.34);
+        c.lineWidth = 0.8;
+        c.beginPath();
+        for (let i = 0; i < posts.length; i++) {
+          const a = posts[i];
+          const star3 = posts[(i + 3) % posts.length];
+          const star2 = posts[(i + 2) % posts.length];
+          c.moveTo(a.x, a.y);
+          c.lineTo(star3.x, star3.y);
+          c.moveTo(a.x, a.y);
+          c.lineTo((a.x + star2.x) / 2 + Math.sin(i) * 10, (a.y + star2.y) / 2 + Math.cos(i) * 10);
+          c.lineTo(star2.x, star2.y);
         }
+        c.stroke();
       }
       for (const post of posts) swordPost(c, post.x, post.y, post.dx, post.dy, color);
       if (art.mastery >= PERFECT) ring(c, art.x, art.y, art.radius * 0.82, '#f2e3a6', 1, 0.45);
@@ -792,7 +783,11 @@ function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number,
           color,
         );
       }
-      if (art.mastery >= PERFECT) ring(c, art.x, art.y, art.radius * 0.72, '#cbb6ff', 1.4, 0.5);
+      if (art.mastery >= PERFECT) {
+        // 10 阶双环冰裂纹：内层再叠一圈更细的冰裂。
+        cracks(c, art.x, art.y, art.radius * 0.62, '#cbb6ff', 8, 0.55);
+        ring(c, art.x, art.y, art.radius * 0.72, '#cbb6ff', 1.4, 0.5);
+      }
       break;
     case 'bone':
       for (let i = 0; i < 12; i++) {
@@ -824,14 +819,21 @@ function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number,
       }
       if (art.mastery >= PERFECT)
         for (let i = 0; i < 12; i++) {
-          const a = (i / 12) * TAU;
-          c.fillStyle = hexAlpha(color, 0.5);
-          c.fillRect(
-            art.x + Math.cos(a) * art.radius * 1.12 - 2.5,
-            art.y + Math.sin(a) * art.radius * 1.12 - 2.5,
-            5,
-            5,
-          );
+          // 10 阶外圈悬浮骨刺：朝外的三角骨刃。
+          const a = (i / 12) * TAU + Math.PI / 12;
+          const nx = Math.cos(a),
+            ny = Math.sin(a);
+          const baseX = art.x + nx * art.radius * 1.05,
+            baseY = art.y + ny * art.radius * 1.05;
+          const tipX = art.x + nx * art.radius * 1.2,
+            tipY = art.y + ny * art.radius * 1.2;
+          c.fillStyle = hexAlpha('#fff8de', 0.75);
+          c.beginPath();
+          c.moveTo(tipX, tipY);
+          c.lineTo(baseX - ny * 5, baseY + nx * 5);
+          c.lineTo(baseX + ny * 5, baseY - nx * 5);
+          c.closePath();
+          c.fill();
         }
       break;
     case 'devour':
@@ -865,7 +867,7 @@ function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number,
       }
       break;
     case 'forbidden':
-      bagua(c, art.x, art.y, art.radius * p * 0.98, color, motion ? time * 0.5 : 0, 0.6, 18, 9);
+      bagua(c, art.x, art.y, art.radius * p * 0.98, color, motion ? time * 0.5 : 0, 0.72, 18, 9);
       bagua(
         c,
         art.x,
@@ -873,7 +875,7 @@ function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number,
         art.radius * p * 0.68,
         '#e5d095',
         motion ? -time * 0.4 : 0,
-        0.45,
+        0.55,
         14,
         7,
       );
@@ -1311,10 +1313,10 @@ export function drawSectArtOverlay(
         const e = game.enemies.find((enemy) => enemy.id === id && !enemy.dead);
         if (!e) continue;
         if (art.id === 'crit') {
-          octagon(c, e.x, e.y, e.radius + 18, reducedMotion ? 0 : time * 0.4, '#f4f0d8', 0.85);
+          octagon(c, e.x, e.y, e.radius + 18, reducedMotion ? 0 : time * 0.4, '#f4f0d8', 0.95);
           if (art.mastery >= PERFECT)
-            octagon(c, e.x, e.y, e.radius + 28, reducedMotion ? 0 : -time * 0.4, '#d9cfae', 0.5);
-          c.strokeStyle = hexAlpha('#fff8de', 0.8);
+            octagon(c, e.x, e.y, e.radius + 28, reducedMotion ? 0 : -time * 0.4, '#d9cfae', 0.6);
+          c.strokeStyle = hexAlpha('#fff8de', 0.9);
           c.lineWidth = 1.2;
           for (let k = 0; k < 4; k++) {
             const a = (k / 4) * TAU + Math.PI / 4;
@@ -1328,7 +1330,7 @@ export function drawSectArtOverlay(
         } else if (art.id === 'curse') {
           rune(c, e.x, e.y - 32, 10, def.color);
           const phase = reducedMotion ? 0.5 : (time * 0.8) % 1;
-          ring(c, e.x, e.y, e.radius + 6 + phase * 22, def.color, 1.6, 0.65 * (1 - phase));
+          ring(c, e.x, e.y, e.radius + 6 + phase * 22, def.color, 1.6, 0.75 * (1 - phase));
           if (art.mastery >= PERFECT)
             for (let k = 0; k < 7; k++) {
               const a = (k / 7) * TAU + (reducedMotion ? 0 : time * 0.3);
@@ -1336,12 +1338,22 @@ export function drawSectArtOverlay(
               c.fillRect(e.x + Math.cos(a) * 20 - 1.6, e.y - 32 + Math.sin(a) * 20 - 1.6, 3.2, 3.2);
             }
         } else {
-          ring(c, e.x, e.y, e.radius + 8, def.color, 1.6, 0.85);
-          ring(c, e.x, e.y, e.radius + 16, def.color, 1, 0.5);
+          ring(c, e.x, e.y, e.radius + 8, def.color, 1.6, 0.95);
+          ring(c, e.x, e.y, e.radius + 16, def.color, 1, 0.6);
           if (art.mastery >= PERFECT) {
-            c.setLineDash([4, 6]);
-            ring(c, e.x, e.y, e.radius + 24, def.color, 1, 0.4);
-            c.setLineDash([]);
+            // 10 阶锁环符光：四枚幽青符印绕目标旋转。
+            for (let k = 0; k < 4; k++) {
+              const a = (k / 4) * TAU + (reducedMotion ? 0 : time * 0.6);
+              rune(
+                c,
+                e.x + Math.cos(a) * (e.radius + 24),
+                e.y + Math.sin(a) * (e.radius + 24),
+                5,
+                '#bfeee0',
+                0.85,
+              );
+            }
+            ring(c, e.x, e.y, e.radius + 24, def.color, 1, 0.35);
           }
         }
       }
