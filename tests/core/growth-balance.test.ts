@@ -13,6 +13,7 @@ import {
 import {
   SPIRIT_ROOTS,
   STAGES,
+  dualPassiveSynergy,
   type CultivationPath,
   type SpiritRootId,
 } from '../../src/core/data.ts';
@@ -142,7 +143,6 @@ test('增伤功法与魔道共用原加法池，但不再被境界稀释，悟�
           realmDamageMultiplier(step) *
           1.18;
         assert.ok(Math.abs(base / independent - (1 + pathDamage)) < 1e-12, label);
-        let combined = pathDamage;
         const build: Record<string, number> = {};
         for (const [id, rate, school] of [
           ['power', 0.12, 'orthodox'],
@@ -160,11 +160,22 @@ test('增伤功法与魔道共用原加法池，但不再被境界稀释，悟�
             );
           }
           build[id] = 5;
-          combined += 5 * rate;
         }
         g.passives = build;
+        const synergy = dualPassiveSynergy(path, build);
+        let expected = pathDamage;
+        for (const [id, rate, school] of [
+          ['power', 0.12, 'orthodox'],
+          ['spirit', 0.04, 'orthodox'],
+          ['blood', 0.18, 'demonic'],
+          ['forbidden', 0.08, 'demonic'],
+        ] as const) {
+          if (!build[id]) continue;
+          const mult = path === 'dual' && school === 'orthodox' ? synergy.orthodoxMultiplier : 1;
+          expected += 5 * rate * mult;
+        }
         assert.ok(
-          Math.abs(g.stats.damage / base - (1 + combined) / (1 + pathDamage)) < 1e-12,
+          Math.abs(g.stats.damage / base - (1 + expected) / (1 + pathDamage)) < 1e-12,
           label,
         );
       }
@@ -236,16 +247,16 @@ test('攻法独立乘区进入实际法宝命中与伤害统计，低境至真�
   for (const root of SPIRIT_ROOTS)
     for (const step of [0, 1, 9, 23, 24]) {
       const base = swordDamage(step, 0, root.id, 20);
-      const trained = swordDamage(step, 0, root.id, 20, {
-        power: 5,
-        spirit: 5,
-        blood: 5,
-        forbidden: 5,
-      });
-      assert.ok(
-        Math.abs(trained / base - (1 + 5 * 0.12 + 5 * 0.04 + 5 * 0.18 + 5 * 0.08)) < 1e-8,
-        `${root.id} 境界 ${step}`,
-      );
+      const passives = { power: 5, spirit: 5, blood: 5, forbidden: 5 };
+      const trained = swordDamage(step, 0, root.id, 20, passives);
+      const synergy = dualPassiveSynergy('dual', passives);
+      const expected =
+        1 +
+        5 * 0.12 * synergy.orthodoxMultiplier +
+        5 * 0.04 * synergy.orthodoxMultiplier +
+        5 * 0.18 +
+        5 * 0.08;
+      assert.ok(Math.abs(trained / base - expected) < 1e-8, `${root.id} 境界 ${step}`);
     }
 });
 
@@ -312,10 +323,12 @@ test('自然回复只乘一次境界，功法、法宝与宝匣按最大气血�
           g.weapons = [];
           const health = realmHealthMultiplier(step);
           const medicineRegen = vitality ? 1.6 * 1.3 * 1.2 * 1.6 : 1;
+          const synergy = dualPassiveSynergy(path, g.passives);
+          const durationEff = duration * synergy.orthodoxMultiplier;
           const regen =
-            (root.baseRegen * medicineRegen * health + duration * g.player.maxHp * 0.001) *
+            (root.baseRegen * medicineRegen * health + durationEff * g.player.maxHp * 0.001) *
             (path === 'orthodox' ? 1.2 : 1) *
-            (1 - devour * 0.04);
+            (1 - devour * 0.04 * synergy.demonicDrawbackScale);
           const killHeal = devour * g.player.maxHp * 0.0005;
           assert.equal(g.stats.regen, regen);
           assert.equal(g.stats.killHeal, killHeal);

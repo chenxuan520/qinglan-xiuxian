@@ -747,7 +747,7 @@ export const CULTIVATION_PATHS = [
     id: 'dual',
     name: '兼修',
     color: '#ded3a0',
-    desc: '正魔法宝与功法自由搭配，无额外路线加成。',
+    desc: '正魔混搭；每门魔功令正功效果 +15%，每门正功令魔功负面 -50%。',
   },
 ] as const;
 export const isCultivationPath = (value: unknown): value is CultivationPath =>
@@ -904,6 +904,41 @@ export const PASSIVES: Passive[] = [
     school: 'demonic',
   },
 ];
+export const DUAL_SYNERGY = {
+  orthodoxBonusPerDemonic: 0.15,
+  demonicDrawbackReductionPerOrthodox: 0.5,
+} as const;
+
+export function dualPassiveSynergy(
+  path: CultivationPath,
+  passives: Readonly<Record<string, number>>,
+) {
+  if (path !== 'dual') {
+    return {
+      orthodoxCount: 0,
+      demonicCount: 0,
+      orthodoxMultiplier: 1,
+      demonicDrawbackScale: 1,
+    };
+  }
+  let orthodoxCount = 0;
+  let demonicCount = 0;
+  for (const p of PASSIVES) {
+    if ((passives[p.id] || 0) <= 0) continue;
+    if (p.school === 'orthodox') orthodoxCount++;
+    else demonicCount++;
+  }
+  return {
+    orthodoxCount,
+    demonicCount,
+    orthodoxMultiplier: 1 + demonicCount * DUAL_SYNERGY.orthodoxBonusPerDemonic,
+    demonicDrawbackScale: Math.max(
+      0,
+      1 - orthodoxCount * DUAL_SYNERGY.demonicDrawbackReductionPerOrthodox,
+    ),
+  };
+}
+
 export function evolutionPassives(t: Treasure, path: CultivationPath = 'dual') {
   return [t.passive, DEMONIC_COUNTERPARTS[t.passive]].filter((id) =>
     allowsSchool(path, passive(id).school),

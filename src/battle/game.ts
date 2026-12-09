@@ -165,6 +165,7 @@ import {
   treasure,
   xpNeeded,
   passive,
+  dualPassiveSynergy,
   allowsSchool,
   evolutionPassives,
   spiritRootInfo,
@@ -459,18 +460,26 @@ export class Game {
     this.weapons.push({ id: starter.id, level: 1, evolved: false, timer: 0 });
     this.announce('踏入秘境 · 妖物将至');
   }
-  private passivePower(id: string) {
-    return (this.passives[id] || 0) * (1 + masteryBonus(this.save, id));
+  private passivePower(id: string, orthodoxMultiplier?: number) {
+    const level = this.passives[id] || 0;
+    if (!level) return 0;
+    const synergy =
+      this.path === 'dual' && passive(id).school === 'orthodox'
+        ? (orthodoxMultiplier ?? dualPassiveSynergy(this.path, this.passives).orthodoxMultiplier)
+        : 1;
+    return level * (1 + masteryBonus(this.save, id)) * synergy;
   }
   #maximumHealth(medicineHp = this.medicine.hp) {
+    const synergy = dualPassiveSynergy(this.path, this.passives);
+    const drawback = this.medicine.drawback * synergy.demonicDrawbackScale;
     const base =
       this.baseHp *
       (1 + trainingEffect(this.save.training.vitality) * 0.05 * soulWoodMultiplier(this.save)) *
-      (1 + this.passivePower('guard') * 0.1);
+      (1 + this.passivePower('guard', synergy.orthodoxMultiplier) * 0.1);
     return Math.round(
       base *
         (1 + this.passivePower('bone') * 0.18) *
-        (1 - (this.passives.frenzy || 0) * 0.02 * this.medicine.drawback) *
+        (1 - (this.passives.frenzy || 0) * 0.02 * drawback) *
         (this.path === 'orthodox' ? 1.12 : 1) *
         (1 + this.save.tribulations * 0.03) *
         (1 + this.save.retreatBonus.vitality / 100) *
@@ -589,24 +598,27 @@ export class Game {
     // 只在本次求值内复用纯函数结果；不跨帧缓存，保留原公式运算顺序。
     const root = spiritRootInfo(this.spiritRoot);
     const soulWood = soulWoodMultiplier(this.save);
-    const spirit = this.passivePower('spirit');
+    const synergy = dualPassiveSynergy(this.path, this.passives);
+    const orthodox = synergy.orthodoxMultiplier;
+    const drawback = this.medicine.drawback * synergy.demonicDrawbackScale;
+    const spirit = this.passivePower('spirit', orthodox);
     const forbidden = this.passivePower('forbidden');
     const frenzy = this.passivePower('frenzy');
-    const crit = this.passivePower('crit');
+    const crit = this.passivePower('crit', orthodox);
     const curse = this.passivePower('curse');
-    const magnet = this.passivePower('magnet');
-    const duration = this.passivePower('duration');
+    const magnet = this.passivePower('magnet', orthodox);
+    const duration = this.passivePower('duration', orthodox);
     const devour = this.passivePower('devour');
     const stats = {
       damage:
         (1 + realmBonuses(this.realm).damage) *
         (1 +
-          this.passivePower('power') * 0.12 +
+          this.passivePower('power', orthodox) * 0.12 +
           spirit * 0.04 +
           this.passivePower('blood') * 0.18 +
           forbidden * 0.08 +
           (this.path === 'demonic' ? 0.12 : 0)) *
-        (1 - (this.passives.abyss || 0) * 0.02 * this.medicine.drawback) *
+        (1 - (this.passives.abyss || 0) * 0.02 * drawback) *
         (1 +
           (powerTrainingEffect(this.save.training.power) * root.powerPerLevel * soulWood) / 100) *
         (1 + this.save.tribulations * 0.02) *
@@ -617,12 +629,12 @@ export class Game {
         Math.max(
           0.3,
           1 -
-            this.passivePower('haste') * 0.07 -
+            this.passivePower('haste', orthodox) * 0.07 -
             frenzy * (this.player.hp < this.player.maxHp / 2 ? 0.1 : 0.08) +
-            (this.passives.soul || 0) * 0.01 * this.medicine.drawback,
+            (this.passives.soul || 0) * 0.01 * drawback,
         ) * this.medicine.cooldown,
       area:
-        (1 + this.passivePower('area') * 0.12 + this.passivePower('abyss') * 0.16) *
+        (1 + this.passivePower('area', orthodox) * 0.12 + this.passivePower('abyss') * 0.16) *
         this.medicine.area,
       duration: (1 + duration * 0.18 + devour * 0.2) * this.medicine.duration,
       speed:
@@ -632,7 +644,7 @@ export class Game {
           crit * 0.03 +
           (this.player.hp < this.player.maxHp / 2 ? frenzy * 0.04 : 0)) *
         (1 + this.save.retreatBonus.speed / 100) *
-        (1 - (this.passives.bone || 0) * 0.01 * this.medicine.drawback) *
+        (1 - (this.passives.bone || 0) * 0.01 * drawback) *
         (this.slowed > 0 ? 1 - 0.25 * this.medicine.drawback : 1) *
         this.medicine.speed *
         (this.windThunderActive ? 1.2 : ownsCurio(this.save, 'wind-wings') ? 1.15 : 1) *
@@ -643,10 +655,10 @@ export class Game {
         Math.max(
           0.3,
           1 -
-            this.passivePower('guard') * 0.06 +
-            (this.passives.blood || 0) * 0.03 * this.medicine.drawback +
-            (this.passives.curse || 0) * 0.015 * this.medicine.drawback +
-            (this.passives.forbidden || 0) * 0.015 * this.medicine.drawback,
+            this.passivePower('guard', orthodox) * 0.06 +
+            (this.passives.blood || 0) * 0.03 * drawback +
+            (this.passives.curse || 0) * 0.015 * drawback +
+            (this.passives.forbidden || 0) * 0.015 * drawback,
         ) *
         this.medicine.armor *
         (ownsCurio(this.save, 'jade-ruyi') ? 0.9 : 1),
@@ -670,7 +682,7 @@ export class Game {
           realmHealthMultiplier(this.realm) +
           duration * this.player.maxHp * 0.001) *
         (this.path === 'orthodox' ? 1.2 : 1) *
-        (1 - (this.passives.devour || 0) * 0.04 * this.medicine.drawback),
+        (1 - (this.passives.devour || 0) * 0.04 * drawback),
       eliteDamage: this.eliteDamage,
       killHeal: devour * this.player.maxHp * 0.0005,
     };
@@ -3257,11 +3269,12 @@ export class Game {
     }
     if (c.type === 'passive') {
       this.passives[c.id] = c.level;
-      if (c.id === 'guard' || c.id === 'bone' || c.id === 'frenzy') {
-        const oldMax = this.player.maxHp;
-        const increase = this.#maximumHealth() - this.player.maxHp;
-        this.player.maxHp = this.#maximumHealth();
-        if (increase >= 0) this.heal(increase);
+      const oldMax = this.player.maxHp;
+      const nextMax = this.#maximumHealth();
+      if (nextMax !== oldMax) {
+        const increase = nextMax - oldMax;
+        this.player.maxHp = nextMax;
+        if (increase > 0) this.heal(increase);
         else this.player.hp *= this.player.maxHp / oldMax;
       }
       syncSectArtUnlock(this, true);

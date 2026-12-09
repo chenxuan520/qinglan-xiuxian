@@ -7,6 +7,8 @@ import {
   ELEMENTS,
   BOSS_COMBAT,
   REALMS,
+  CULTIVATION_PATHS,
+  DUAL_SYNERGY,
   EVOLVED_DAMAGE,
   MAX_WEAPON_LEVEL,
   ROOT_STARTERS,
@@ -565,4 +567,17 @@ test('玩法文档逐宗收录镇派绝学的名称、形式与效果', () => {
     assert.ok(row!.includes(`| ${form[art.placement]} |`), `${art.name} 形式`);
     assert.ok(row!.includes(art.effect), `${art.name} 效果`);
   }
+});
+
+test('兼修正魔互济系数在路线卡、指南与玩法文档中一致', () => {
+  const bonus = Math.round(DUAL_SYNERGY.orthodoxBonusPerDemonic * 100);
+  const reduction = Math.round(DUAL_SYNERGY.demonicDrawbackReductionPerOrthodox * 100);
+  const dual = CULTIVATION_PATHS.find((p) => p.id === 'dual')!;
+  assert.ok(dual.desc.includes(`+${bonus}%`), dual.desc);
+  assert.ok(dual.desc.includes(`-${reduction}%`), dual.desc);
+  assert.match(gameplay, new RegExp(`每修一门魔道功法，所有正道功法正向效果 \\+${bonus}%`));
+  assert.match(gameplay, new RegExp(`每修一门正道功法，所有魔道功法负面代价 -${reduction}%`));
+  const guide = GUIDE_TABS.map((tab) => guideContent(tab.id)).join('');
+  assert.ok(guide.includes(`正向效果 +${bonus}%`));
+  assert.ok(guide.includes(`负面代价 -${reduction}%`));
 });

@@ -138,7 +138,7 @@ test('灵根基础暴击与移速分档，实际移动使用各自速度并正�
   const crits = [0.07, 0.07, 0.05, 0.05, 0.03, 0.03, 0.01];
   const speeds = [175, 175, 160, 160, 150, 150, 140];
   for (const [i, root] of SPIRIT_ROOTS.entries()) {
-    const save = freshSave(root.id);
+    const save = freshSave(root.id, undefined, 'orthodox');
     const g = new Game(save, 0, 0);
     assert.equal(g.stats.crit, crits[i]);
     assert.equal(g.stats.speed, speeds[i]);
