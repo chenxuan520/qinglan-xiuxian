@@ -596,22 +596,31 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
           ops.effect(e.x, e.y, 0.4, SECT_ART_SPLASH_RADIUS, def.color, 'sect-thunder');
         }
       } else {
-        const target = highestHp(host, host.player, SECT_ART_TARGET_RADIUS) ?? targets[0];
-        if (target) {
-          const each = target.boss
-            ? (target.maxHp * SECT_ART_BOSS_CAP) / 3 / Math.max(1, host.stats.eliteDamage)
+        const primary = highestHp(host, host.player, SECT_ART_TARGET_RADIUS) ?? targets[0];
+        const plan: { e: Enemy; offset: number }[] = targets.map((e) => ({ e, offset: 0 }));
+        const extra = 3 - targets.length;
+        const offsets = extra === 2 ? [-36, 36] : [36];
+        for (let i = 0; i < extra; i++) plan.push({ e: primary, offset: offsets[i] });
+        const perBoss = new Map<number, number>();
+        for (const h of plan) perBoss.set(h.e.id, (perBoss.get(h.e.id) ?? 0) + 1);
+        for (const h of plan) {
+          const dmg = h.e.boss
+            ? Math.min(
+                base,
+                (h.e.maxHp * SECT_ART_BOSS_CAP) /
+                  perBoss.get(h.e.id)! /
+                  Math.max(1, host.stats.eliteDamage),
+              )
             : base;
-          for (let i = 0; i < 3; i++) {
-            host.hitEnemy(target, Math.min(base, each), false, `sect:${art.id}`);
-            ops.effect(
-              target.x + (i - 1) * 36,
-              target.y,
-              0.4,
-              SECT_ART_SPLASH_RADIUS,
-              def.color,
-              'sect-thunder',
-            );
-          }
+          host.hitEnemy(h.e, dmg, false, `sect:${art.id}`);
+          ops.effect(
+            h.e.x + h.offset,
+            h.e.y,
+            0.4,
+            SECT_ART_SPLASH_RADIUS,
+            def.color,
+            'sect-thunder',
+          );
         }
       }
       break;

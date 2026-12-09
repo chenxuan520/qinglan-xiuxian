@@ -1035,3 +1035,18 @@ test('十六门绝学在 5/10 阶渲染不抛错且不设置 shadowBlur', () => 
     }
   }
 });
+
+test('紫气收势对两个目标各落一雷，第三道补到最高血量目标', () => {
+  const g = makeGame('spirit', 10);
+  const high = boss(g, 100);
+  const low = boss(g, 200);
+  high.hp = high.maxHp = 2e9;
+  low.hp = low.maxHp = 1e9;
+  start(g);
+  const hh = high.hp,
+    lh = low.hp;
+  g.sectArt!.activeLeft = 0.001;
+  g.update(0.02);
+  assert.ok(high.hp < hh, '高血目标中雷');
+  assert.ok(low.hp < lh, '第二个目标也应至少中 1 雷');
+});
