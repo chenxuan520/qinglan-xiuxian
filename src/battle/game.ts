@@ -677,6 +677,7 @@ export class Game {
     const mods = sectArtStatModifiers(
       this.tribulation ? null : this.sectArt,
       this.player.hp / this.player.maxHp,
+      this.level >= MAX_RUN_LEVEL || this.endless,
     );
     return {
       ...stats,

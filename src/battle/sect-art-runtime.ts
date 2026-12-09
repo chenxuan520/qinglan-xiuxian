@@ -4,13 +4,15 @@ import { effectiveMasteryLevel } from '../town/mortal.ts';
 import type { Enemy, Point, Shot, Zone } from './game-types.ts';
 import {
   SECT_ARTS,
-  SECT_ART_AURA_MAX,
   SECT_ART_BLOOD_HALF_WIDTH,
   SECT_ART_BLOOD_LENGTH,
   SECT_ART_BONE_COUNTER_RADIUS,
   SECT_ART_BOSS_CAP,
   SECT_ART_CURSE_CHAIN_RADIUS,
-  SECT_ART_GROUND_MAX,
+  SECT_ART_FORBIDDEN_CROSS_HALF_WIDTH,
+  SECT_ART_FORBIDDEN_CROSS_LENGTH,
+  SECT_ART_FORBIDDEN_HALF_WIDTH,
+  SECT_ART_FORBIDDEN_LENGTH,
   SECT_ART_GROUND_OFFSET_MAX,
   SECT_ART_GROUND_SEARCH_RANGE,
   SECT_ART_GUARD_FINISH_RADIUS,
@@ -18,6 +20,7 @@ import {
   SECT_ART_MAGNET_STRIKE_RANGE,
   SECT_ART_PERFECT_MASTERY,
   SECT_ART_SNAPSHOT_MAX_RADIUS,
+  SECT_ART_SPIRIT_CHAIN_RANGE,
   SECT_ART_SPLASH_RADIUS,
   SECT_ART_TARGET_RADIUS,
   SECT_ART_UNLOCK_MASTERY,
@@ -57,7 +60,7 @@ export interface SectArtHost {
   tribulation: number;
   random(): number;
   sectArt: SectArtState | null;
-  stats: { damage: number; area: number; eliteDamage: number; criticalDamage: number };
+  stats: { damage: number; eliteDamage: number; criticalDamage: number };
   onEvent(name: string): void;
   announce(message: string): void;
   hitEnemy(e: Enemy, damage: number, crit: boolean, source: string): void;
@@ -82,6 +85,22 @@ export interface SectArtOps {
 
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.y - b.y);
 const BASE_TICK = 0.5;
+
+function pointSegmentDistance(p: Point, a: Point, b: Point): number {
+  const dx = b.x - a.x,
+    dy = b.y - a.y;
+  const len2 = dx * dx + dy * dy;
+  const t = len2 ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / len2)) : 0;
+  return Math.hypot(p.x - (a.x + dx * t), p.y - (a.y + dy * t));
+}
+
+function powerLowHpMultiplier(e: Enemy): number {
+  return e.hp / e.maxHp < 0.4 ? 1.35 : 1;
+}
+
+function frenzyMultiplier(host: SectArtHost): number {
+  return 1 + Math.min(0.45, Math.max(0, 1 - host.player.hp / host.player.maxHp) * 0.6);
+}
 
 export function cloneSectArt(art: SectArtState): SectArtState {
   return { ...art, targets: [...art.targets] };
@@ -232,9 +251,8 @@ function areaHit(
 
 function placeArt(host: SectArtHost, art: SectArtState): void {
   const def = sectArtInfo(art.id)!;
-  const scale = Math.min(1.18, Math.sqrt(Math.max(0.2, host.stats.area)));
+  art.radius = def.radius;
   if (def.placement === 'ground') {
-    art.radius = Math.min(SECT_ART_GROUND_MAX, def.radius * scale);
     // 落点取玩家指向最近强敌的中点，且距玩家偏移不超过 140px，保证大阵同时包住玩家与目标。
     const target = nearestStrong(host, host.player, SECT_ART_GROUND_SEARCH_RANGE);
     if (target) {
@@ -249,8 +267,6 @@ function placeArt(host: SectArtHost, art: SectArtState): void {
       art.y = host.player.y;
     }
   } else {
-    art.radius =
-      def.placement === 'aura' ? Math.min(SECT_ART_AURA_MAX, def.radius * scale) : def.radius;
     art.x = host.player.x;
     art.y = host.player.y;
   }
@@ -342,9 +358,9 @@ function tickArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void {
   const def = sectArtInfo(art.id)!;
   switch (art.id) {
     case 'power':
-      areaHit(host, art, art.radius, base * 0.45, art);
       for (const e of living(host))
-        if (within(e, art, art.radius + e.radius)) e.slow = Math.max(e.slow, 0.4);
+        if (within(e, art, art.radius + e.radius))
+          hit(host, e, base * 0.45 * powerLowHpMultiplier(e), false, art);
       break;
     case 'haste': {
       const pool = living(host).filter(
@@ -393,11 +409,23 @@ function tickArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void {
       launchShuttle(host, art, ops);
       break;
     case 'spirit': {
-      const target = strongTargets(host, host.player, SECT_ART_TARGET_RADIUS, 1)[0];
+      const target = nearestStrong(host, host.player, SECT_ART_TARGET_RADIUS);
       if (target) {
-        hit(host, target, base * 0.9, false, art);
-        areaHit(host, target, SECT_ART_SPLASH_RADIUS, base * 0.9, art, new Set([target.id]));
+        hit(host, target, base * 0.85, false, art);
         ops.effect(target.x, target.y, 0.4, SECT_ART_SPLASH_RADIUS, def.color, 'sect-thunder');
+        const chain = living(host)
+          .filter(
+            (e) =>
+              e.id !== target.id &&
+              e.illusionOf === undefined &&
+              distance(e, target) <= SECT_ART_SPIRIT_CHAIN_RANGE,
+          )
+          .sort((a, b) => distance(a, target) - distance(b, target))
+          .slice(0, 2);
+        for (const e of chain) {
+          hit(host, e, base * 0.55, false, art);
+          ops.effect(target.x, target.y, 0.35, 0, def.color, 'sect-chain', undefined, e.x, e.y);
+        }
       }
       break;
     }
@@ -405,18 +433,15 @@ function tickArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void {
       areaHit(host, art, art.radius, base * 0.38, art);
       break;
     case 'frenzy':
-      areaHit(
-        host,
-        art,
-        art.radius,
-        base * 0.55 * (host.player.hp < host.player.maxHp / 2 ? 1.3 : 1),
-        art,
-      );
+      areaHit(host, art, art.radius, base * 0.42 * frenzyMultiplier(host), art);
       break;
     case 'abyss':
-      areaHit(host, art, art.radius, base * 0.5, art);
       for (const e of living(host))
-        if (within(e, art, art.radius + e.radius)) e.slow = Math.max(e.slow, 1.4);
+        if (within(e, art, art.radius + e.radius)) {
+          const mult = e.slow > 0 ? 1.15 : 1;
+          hit(host, e, base * 0.42 * mult, false, art);
+          e.slow = Math.max(e.slow, 1.6);
+        }
       break;
     case 'bone': {
       const targets = nearestByDistance(host, host.player, 3, 620);
@@ -438,23 +463,43 @@ function tickArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void {
     }
     case 'devour': {
       let healed = 0;
+      let stacked = false;
       for (const e of living(host))
         if (within(e, art, art.radius + e.radius)) {
           const before = e.hp;
           hit(host, e, base * 0.45, false, art);
           healed += Math.max(0, before - Math.max(0, e.hp));
+          if (e.boss || e.elite) stacked = true;
         }
       if (healed > 0) ops.heal(Math.min(host.player.maxHp * 0.0035, healed * 0.05));
+      if (stacked) art.stacks = Math.min(12, art.stacks + 1);
       break;
     }
     case 'soul':
       for (const e of targetsAlive(host, art)) e.slow = Math.max(e.slow, 0.6);
       break;
     case 'forbidden': {
-      const target = nearestStrong(host, host.player, 620);
+      const target = nearestStrong(host, host.player, SECT_ART_FORBIDDEN_LENGTH);
       if (target) {
-        hit(host, target, base * 0.8, false, art);
-        ops.effect(target.x, target.y, 0.4, 65, def.color, 'sect-thunder');
+        const angle = Math.atan2(target.y - host.player.y, target.x - host.player.x);
+        const end = {
+          x: host.player.x + Math.cos(angle) * SECT_ART_FORBIDDEN_LENGTH,
+          y: host.player.y + Math.sin(angle) * SECT_ART_FORBIDDEN_LENGTH,
+        };
+        for (const e of living(host))
+          if (pointSegmentDistance(e, host.player, end) <= SECT_ART_FORBIDDEN_HALF_WIDTH + e.radius)
+            hit(host, e, base * 0.85, false, art);
+        ops.effect(
+          host.player.x,
+          host.player.y,
+          0.35,
+          SECT_ART_FORBIDDEN_HALF_WIDTH,
+          def.color,
+          'sect-arc',
+          undefined,
+          end.x,
+          end.y,
+        );
       }
       break;
     }
@@ -468,7 +513,9 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
   const def = sectArtInfo(art.id)!;
   switch (art.id) {
     case 'power':
-      areaHit(host, art, art.radius, base * 2.6, art);
+      for (const e of living(host))
+        if (within(e, art, art.radius + e.radius))
+          hit(host, e, base * 2.6 * powerLowHpMultiplier(e), false, art);
       ops.effect(art.x, art.y, 0.5, art.radius, def.color, 'sect-finisher', art.id);
       break;
     case 'haste':
@@ -539,21 +586,32 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
       break;
     }
     case 'spirit': {
-      const target = highestHp(host, host.player, SECT_ART_TARGET_RADIUS);
-      if (target) {
-        const each = target.boss
-          ? (target.maxHp * SECT_ART_BOSS_CAP) / 3 / Math.max(1, host.stats.eliteDamage)
-          : base;
-        for (let i = 0; i < 3; i++) {
-          host.hitEnemy(target, Math.min(base, each), false, `sect:${art.id}`);
-          ops.effect(
-            target.x + (i - 1) * 30,
-            target.y,
-            0.4,
-            SECT_ART_SPLASH_RADIUS,
-            def.color,
-            'sect-thunder',
-          );
+      const targets = strongTargets(host, host.player, SECT_ART_TARGET_RADIUS, 3);
+      if (targets.length === 3) {
+        for (const e of targets) {
+          const dmg = e.boss
+            ? Math.min(base, (e.maxHp * SECT_ART_BOSS_CAP) / Math.max(1, host.stats.eliteDamage))
+            : base;
+          host.hitEnemy(e, dmg, false, `sect:${art.id}`);
+          ops.effect(e.x, e.y, 0.4, SECT_ART_SPLASH_RADIUS, def.color, 'sect-thunder');
+        }
+      } else {
+        const target = highestHp(host, host.player, SECT_ART_TARGET_RADIUS) ?? targets[0];
+        if (target) {
+          const each = target.boss
+            ? (target.maxHp * SECT_ART_BOSS_CAP) / 3 / Math.max(1, host.stats.eliteDamage)
+            : base;
+          for (let i = 0; i < 3; i++) {
+            host.hitEnemy(target, Math.min(base, each), false, `sect:${art.id}`);
+            ops.effect(
+              target.x + (i - 1) * 36,
+              target.y,
+              0.4,
+              SECT_ART_SPLASH_RADIUS,
+              def.color,
+              'sect-thunder',
+            );
+          }
         }
       }
       break;
@@ -596,13 +654,17 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
       break;
     }
     case 'frenzy':
-      areaHit(host, art, art.radius, base * 1.8, art);
+      areaHit(host, art, art.radius, base * 1.8 * frenzyMultiplier(host), art);
       ops.effect(host.player.x, host.player.y, 0.5, art.radius, def.color, 'sect-finisher', art.id);
       break;
     case 'abyss':
-      areaHit(host, art, art.radius, base * 2.3, art);
       for (const e of living(host))
-        if (within(e, art, art.radius + e.radius)) e.slow = Math.max(e.slow, 1.8);
+        if (within(e, art, art.radius + e.radius)) {
+          const mult = e.slow > 0 ? 1.15 : 1;
+          hit(host, e, base * 2.2 * mult, false, art);
+          if (e.boss) e.slow = Math.max(e.slow, 2.0);
+          else e.frozenUntil = Math.max(e.frozenUntil ?? 0, host.time + 1.5);
+        }
       ops.effect(art.x, art.y, 0.5, art.radius, def.color, 'sect-finisher', art.id);
       break;
     case 'bone':
@@ -649,11 +711,30 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
       }
       break;
     case 'forbidden': {
-      const target = highestHp(host, host.player, 620);
-      if (target) {
-        hit(host, target, base * 2.4, false, art);
-        ops.effect(target.x, target.y, 0.4, 65, def.color, 'sect-thunder');
+      const target = highestHp(host, host.player, SECT_ART_FORBIDDEN_LENGTH);
+      const center = target ? { x: target.x, y: target.y } : { x: host.player.x, y: host.player.y };
+      const half = SECT_ART_FORBIDDEN_CROSS_LENGTH / 2;
+      const horizontal = [
+        { x: center.x - half, y: center.y },
+        { x: center.x + half, y: center.y },
+      ] as const;
+      const vertical = [
+        { x: center.x, y: center.y - half },
+        { x: center.x, y: center.y + half },
+      ] as const;
+      const struck = new Set<number>();
+      for (const e of living(host)) {
+        if (struck.has(e.id)) continue;
+        const near =
+          pointSegmentDistance(e, horizontal[0], horizontal[1]) <=
+            SECT_ART_FORBIDDEN_CROSS_HALF_WIDTH + e.radius ||
+          pointSegmentDistance(e, vertical[0], vertical[1]) <=
+            SECT_ART_FORBIDDEN_CROSS_HALF_WIDTH + e.radius;
+        if (!near) continue;
+        struck.add(e.id);
+        hit(host, e, base * 2.2, false, art);
       }
+      ops.effect(center.x, center.y, 0.5, half, def.color, 'sect-finisher', art.id);
       break;
     }
   }
@@ -723,7 +804,7 @@ function tickInterval(art: SectArtState): number {
     case 'blood':
       return 0.65;
     case 'frenzy':
-      return 0.6;
+      return 0.45;
     case 'bone':
       return 0.7;
     case 'soul':
@@ -735,18 +816,22 @@ function tickInterval(art: SectArtState): number {
   }
 }
 
-export function sectArtStatModifiers(art: SectArtState | null, hpRatio: number) {
+export function sectArtStatModifiers(
+  art: SectArtState | null,
+  hpRatio: number,
+  atMaxLevel = false,
+) {
   const result = { damage: 1, cooldown: 1, speed: 1, xp: 1, armor: 1 };
   if (!art || art.activeLeft <= 0) return result;
-  if (art.id === 'haste') result.cooldown = 0.9;
-  if (art.id === 'frenzy') {
-    result.cooldown = 0.9;
-    result.speed = 1.12;
+  if (art.id === 'haste') result.cooldown = 0.85;
+  if (art.id === 'frenzy') result.speed = 1.2;
+  if (art.id === 'spirit') {
+    if (atMaxLevel) result.damage = 1.08;
+    else result.xp = 1.2;
   }
-  if (art.id === 'spirit') result.xp = 1.15;
   if (art.id === 'forbidden') {
-    result.damage = 1.1;
-    if (hpRatio < 0.4) result.armor = 0.85;
+    result.damage = 1.12;
+    if (hpRatio < 0.45) result.armor = 0.82;
   }
   return result;
 }
@@ -806,7 +891,7 @@ export function onSectArtEnemyKill(host: SectArtHost, _enemy: Enemy): void {
   if (!art || art.activeLeft <= 0) return;
   if (art.id === 'blood') art.stacks = Math.min(20, art.stacks + 2);
   if (art.id === 'devour' && distance(_enemy, art) <= art.radius + _enemy.radius)
-    art.stacks = Math.min(12, art.stacks + 1);
+    art.stacks = Math.min(12, art.stacks + 2);
 }
 
 export function onSectArtPickup(host: SectArtHost, ops: SectArtOps): void {

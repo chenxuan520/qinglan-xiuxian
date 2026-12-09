@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { Game } from '../../src/battle/game.ts';
+import { drawSectArtOverlay, drawSectArtUnderlay } from '../../src/battle/sect-art-render.ts';
 import { freshSave } from '../../src/core/progress.ts';
 import { SECT_ARTS, sectArtCooldown, sectArtDuration } from '../../src/battle/sect-art-data.ts';
 import {
@@ -8,6 +9,7 @@ import {
   onSectArtAfterEnemyHit,
   onSectArtEnemyKill,
   sectArtCritChance,
+  sectArtStatModifiers,
   sectArtBasePower,
   syncSectArtUnlock,
   updateSectArt,
@@ -529,40 +531,43 @@ test('炼魂夺魄的抽魂回血走 heal 并遵守蚀体禁疗', () => {
   assert.ok(heals > 0, '炼魂应调用 heal');
 });
 
-test('周天 aura 半径按面积词条缩放但封顶 360', () => {
-  const g = makeGame('haste', 10);
-  g.passives.area = 5;
-  start(g);
-  assert.ok(g.sectArt!.radius > 300, `半径 ${g.sectArt!.radius} 应随面积放大`);
-  assert.ok(g.sectArt!.radius <= 360, `半径 ${g.sectArt!.radius} 超过 360 上限`);
+test('随身阵半径固定 360，不随面积词条放大', () => {
+  for (const id of [
+    'haste',
+    'guard',
+    'duration',
+    'magnet',
+    'blood',
+    'frenzy',
+    'bone',
+    'forbidden',
+  ]) {
+    const g = makeGame(id, 10);
+    g.passives.area = 5;
+    g.medicine.area = 2;
+    start(g);
+    assert.equal(g.sectArt!.radius, 360, `${id} 实际 ${g.sectArt!.radius}`);
+  }
 });
 
-test('紫气收势只打 460 内血量最高的目标', () => {
+test('紫气收势对 460 内至多三敌各落一雷，单妖王合计不超 2.5%', () => {
   const g = makeGame('spirit', 10);
-  const low = boss(g, 100);
-  const high = boss(g, 200);
-  low.hp = low.maxHp = 1e9;
-  high.hp = high.maxHp = 2e9;
+  const a = boss(g, 100);
+  const b = boss(g, 200);
+  const c = boss(g, 300);
   start(g);
-  const lowHp = low.hp,
-    highHp = high.hp;
+  const hp = [a.hp, b.hp, c.hp];
   g.sectArt!.activeLeft = 0.001;
   g.update(0.02);
-  assert.ok(high.hp < highHp, '远处最高血量目标应受伤（旧实现会选最近）');
-  assert.equal(low.hp, lowHp, '近处低血目标不结算收势');
+  [a, b, c].forEach((e, i) => assert.ok(e.hp < hp[i], `目标 ${i + 1} 应中雷`));
 
-  const outside = makeGame('spirit', 10);
-  const near = boss(outside, 100);
-  const far = boss(outside, 500);
-  near.hp = near.maxHp = 1e9;
-  far.hp = far.maxHp = 2e9;
-  start(outside);
-  const farHp = far.hp,
-    nearHp = near.hp;
-  outside.sectArt!.activeLeft = 0.001;
-  outside.update(0.02);
-  assert.equal(far.hp, farHp, '460 外目标不应被收势选中');
-  assert.ok(near.hp < nearHp, '460 内目标应结算');
+  const solo = makeGame('spirit', 10);
+  const only = boss(solo, 100);
+  only.hp = only.maxHp = 1000;
+  start(solo);
+  solo.sectArt!.activeLeft = 0.001;
+  solo.update(0.02);
+  assert.ok(1000 - only.hp <= 25 + 1e-6, `单妖王扣血 ${1000 - only.hp}`);
 });
 
 test('周天运转按 460 内随机目标落星，而非固定最近', () => {
@@ -579,20 +584,47 @@ test('周天运转按 460 内随机目标落星，而非固定最近', () => {
   assert.equal(near.hp, nearHp, '最近目标不应被固定选中');
 });
 
-test('逆命 tick 选最近强敌，而非远处妖王优先', () => {
+test('逆命运转斩出穿透弧刃，命中直线附近目标', () => {
   const g = makeGame('forbidden', 10);
-  const elite = g.spawnEnemy(41, true, false, { x: 50, y: 0 }, 6);
+  const elite = g.spawnEnemy(41, true, false, { x: 100, y: 0 }, 6);
   elite.hp = elite.maxHp = 1e9;
   elite.speed = 0;
   elite.cooldown = 99999;
-  const bossFar = boss(g, 500);
+  const onLine = boss(g, 300);
+  const offLine = boss(g, 300);
+  offLine.y = 200;
   start(g);
-  const eliteHp = elite.hp,
-    bossHp = bossFar.hp;
+  const eh = elite.hp,
+    oh = onLine.hp,
+    off = offLine.hp;
   g.sectArt!.tickTimer = 0.9;
   g.update(0.02);
-  assert.ok(elite.hp < eliteHp, '最近精英应被选中');
-  assert.equal(bossFar.hp, bossHp, '远处妖王不应优先');
+  assert.ok(elite.hp < eh, '最近精英应被弧刃命中');
+  assert.ok(onLine.hp < oh, '直线上的目标应被穿透命中');
+  assert.equal(offLine.hp, off, '偏离直线的目标不应命中');
+  assert.ok(
+    g.effects.some((e) => e.kind === 'sect-arc'),
+    '应发出 sect-arc',
+  );
+});
+
+test('逆命收势十字双刃命中两条刃线，单目标只结算一次', () => {
+  const g = makeGame('forbidden', 10);
+  const center = boss(g, 100);
+  const vertical = boss(g, 100);
+  vertical.y = 100;
+  const outside = boss(g, 400);
+  outside.y = 400;
+  start(g);
+  const ch = center.hp,
+    vh = vertical.hp,
+    out = outside.hp;
+  g.sectArt!.activeLeft = 0.001;
+  g.update(0.02);
+  assert.ok(center.hp < ch, '中心目标应中十字刃');
+  assert.ok(vertical.hp < vh, '竖向刃线目标应中');
+  assert.equal(outside.hp, out, '刃线外目标不应中');
+  assert.ok(g.effects.some((e) => e.kind === 'sect-finisher' && e.text === 'forbidden'));
 });
 
 test('大庚地面落点取玩家与最近强敌中点并限偏 140', () => {
@@ -623,16 +655,19 @@ test('纳灵按 0.35 秒节拍牵引 340–520 内掉落并排除 520 外', () =
   assert.equal(g.pickups[1].pull, false, '560 超过 520 不应被牵引');
 });
 
-test('炼魂只在阵内斩妖叠魄；血煞自身跳伤不叠层', () => {
+test('炼魂抽魂命中妖王叠 1 层，阵内斩妖叠 2 层；血煞自身跳伤不叠层', () => {
   const devour = makeGame('devour', 10);
   const inside = boss(devour, 80);
   const outside = boss(devour, 900);
-  devour.sectArt!.activeLeft = 1;
+  start(devour);
   devour.sectArt!.stacks = 0;
+  devour.sectArt!.tickTimer = 0.5;
+  devour.update(0.02);
+  assert.equal(devour.sectArt!.stacks, 1, '抽魂命中妖王应叠 1 层');
   onSectArtEnemyKill(devour, inside);
-  assert.equal(devour.sectArt!.stacks, 1);
+  assert.equal(devour.sectArt!.stacks, 3, '阵内斩妖应叠 2 层');
   onSectArtEnemyKill(devour, outside);
-  assert.equal(devour.sectArt!.stacks, 1);
+  assert.equal(devour.sectArt!.stacks, 3, '阵外斩妖不叠层');
 
   const blood = makeGame('blood', 10);
   const e = boss(blood, 100);
@@ -644,11 +679,20 @@ test('炼魂只在阵内斩妖叠魄；血煞自身跳伤不叠层', () => {
   assert.equal(blood.sectArt!.stacks, 1);
 });
 
-test('地面阵按面积缩放并封顶 440', () => {
-  const g = makeGame('area', 10);
-  g.passives.area = 5;
-  start(g);
-  assert.equal(g.sectArt!.radius, 440, `实际 ${g.sectArt!.radius}`);
+test('地面阵半径固定为各门基础值，不随面积词条放大', () => {
+  const cases = [
+    ['power', 420],
+    ['abyss', 420],
+    ['devour', 420],
+    ['area', 440],
+  ] as const;
+  for (const [id, radius] of cases) {
+    const g = makeGame(id, 10);
+    g.passives.area = 5;
+    g.medicine.area = 2;
+    start(g);
+    assert.equal(g.sectArt!.radius, radius, `${id} 实际 ${g.sectArt!.radius}`);
+  }
 });
 
 test('周天收势只打 460 内最近三敌', () => {
@@ -714,4 +758,280 @@ test('满 250 特效时 sect-title 与 sect-opening 不被丢弃', () => {
   g.update(0.01);
   assert.equal(g.effects.filter((e) => e.kind === 'sect-title').length, 1, '名号应保留');
   assert.equal(g.effects.filter((e) => e.kind === 'sect-opening').length, 1, '起势应保留');
+});
+
+test('大庚剑阵不再减速，残血目标额外受伤 35%', () => {
+  const g = makeGame('power', 10);
+  const full = g.spawnEnemy(1, false, false, { x: 100, y: 0 });
+  full.hp = full.maxHp = 1e9;
+  full.speed = 0;
+  const low = g.spawnEnemy(1, false, false, { x: 140, y: 0 });
+  low.maxHp = 1e9;
+  low.hp = 3e8;
+  low.speed = 0;
+  start(g);
+  const fh = full.hp,
+    lh = low.hp;
+  g.sectArt!.tickTimer = 0.5;
+  g.update(0.02);
+  const df = fh - full.hp,
+    dl = lh - low.hp;
+  assert.ok(full.slow <= 0, '大庚不再减速');
+  assert.ok(Math.abs(dl / df - 1.35) < 0.05, `残血倍率 ${dl / df}`);
+});
+
+test('九幽对已减速目标增伤，收势冰封非妖王而不冻结妖王', () => {
+  const tick = makeGame('abyss', 10);
+  const plain = tick.spawnEnemy(1, false, false, { x: 80, y: 0 });
+  plain.hp = plain.maxHp = 1e9;
+  plain.speed = 0;
+  const slowed = tick.spawnEnemy(1, false, false, { x: 120, y: 0 });
+  slowed.hp = slowed.maxHp = 1e9;
+  slowed.slow = 1;
+  slowed.speed = 0;
+  start(tick);
+  const ph = plain.hp,
+    sh = slowed.hp;
+  tick.sectArt!.tickTimer = 0.5;
+  tick.update(0.02);
+  assert.ok(sh - slowed.hp > (ph - plain.hp) * 1.1, '已减速目标应额外增伤');
+  assert.ok(slowed.slow >= 1.6, '应刷新强减速');
+
+  const finish = makeGame('abyss', 10);
+  const bossTarget = boss(finish, 100);
+  const mob = finish.spawnEnemy(1, false, false, { x: 120, y: 0 });
+  mob.hp = mob.maxHp = 1e9;
+  mob.speed = 0;
+  finish.time = 10;
+  start(finish);
+  finish.sectArt!.activeLeft = 0.001;
+  finish.update(0.02);
+  assert.ok((mob.frozenUntil ?? 0) >= 11.5 - 1e-6, '非妖王应冰封 1.5 秒');
+  assert.equal(bossTarget.frozenUntil, undefined, '妖王不冻结');
+  assert.ok(bossTarget.slow >= 2, '妖王改为 2 秒减速');
+});
+
+test('星斗冷却 ×0.85，天魔移速 +20% 且不再减冷却', () => {
+  const haste = makeGame('haste', 10);
+  start(haste);
+  assert.equal(sectArtStatModifiers(haste.sectArt, 1).cooldown, 0.85);
+  const frenzy = makeGame('frenzy', 10);
+  start(frenzy);
+  const mods = sectArtStatModifiers(frenzy.sectArt, 1);
+  assert.equal(mods.speed, 1.2);
+  assert.equal(mods.cooldown, 1);
+});
+
+test('天魔低血增伤按已损血放大并封顶 +45%', () => {
+  const hitAt = (hpRatio: number) => {
+    const g = makeGame('frenzy', 10);
+    const e = g.spawnEnemy(1, false, false, { x: 100, y: 0 });
+    e.hp = e.maxHp = 1e9;
+    e.speed = 0;
+    g.player.hp = g.player.maxHp * hpRatio;
+    start(g);
+    const before = e.hp;
+    g.sectArt!.tickTimer = 0.45;
+    g.update(0.02);
+    return before - e.hp;
+  };
+  const full = hitAt(1);
+  const half = hitAt(0.5);
+  const low = hitAt(0.1);
+  assert.ok(Math.abs(half / full - 1.3) < 0.05, `半血倍率 ${half / full}`);
+  assert.ok(Math.abs(low / full - 1.45) < 0.05, `低血倍率 ${low / full}`);
+});
+
+test('紫气满级转 +8% 伤害，未满级为 +20% 灵气', () => {
+  const g = makeGame('spirit', 10);
+  start(g);
+  const normal = sectArtStatModifiers(g.sectArt, 1, false);
+  assert.equal(normal.xp, 1.2);
+  assert.equal(normal.damage, 1);
+  const maxed = sectArtStatModifiers(g.sectArt, 1, true);
+  assert.equal(maxed.damage, 1.08);
+  assert.equal(maxed.xp, 1);
+});
+
+test('紫气运转紫雷跳链至 220 内另外两名敌人', () => {
+  const g = makeGame('spirit', 10);
+  const primary = boss(g, 100);
+  const second = g.spawnEnemy(1, false, false, { x: 180, y: 0 });
+  second.hp = second.maxHp = 1e9;
+  second.speed = 0;
+  const third = g.spawnEnemy(1, false, false, { x: 100, y: 150 });
+  third.hp = third.maxHp = 1e9;
+  third.speed = 0;
+  const far = g.spawnEnemy(1, false, false, { x: 100, y: 400 });
+  far.hp = far.maxHp = 1e9;
+  far.speed = 0;
+  start(g);
+  const hp = [primary.hp, second.hp, third.hp, far.hp];
+  g.sectArt!.tickTimer = 0.8;
+  g.update(0.02);
+  assert.ok(primary.hp < hp[0], '主目标应中雷');
+  assert.ok(second.hp < hp[1], '220 内第二名应被跳链');
+  assert.ok(third.hp < hp[2], '220 内第三名应被跳链');
+  assert.equal(far.hp, hp[3], '220 外不跳链');
+  assert.ok(
+    g.effects.some((e) => e.kind === 'sect-chain'),
+    '应发出 sect-chain',
+  );
+});
+
+test('逆命低血护心与增伤', () => {
+  const g = makeGame('forbidden', 10);
+  start(g);
+  const normal = sectArtStatModifiers(g.sectArt, 0.5);
+  assert.equal(normal.damage, 1.12);
+  assert.equal(normal.armor, 1);
+  const low = sectArtStatModifiers(g.sectArt, 0.4);
+  assert.equal(low.armor, 0.82);
+});
+
+test('十六门绝学在 5/10 阶渲染不抛错且不设置 shadowBlur', () => {
+  const ctx = new Proxy({} as CanvasRenderingContext2D, {
+    get(target, key) {
+      if (key === 'createLinearGradient' || key === 'createRadialGradient')
+        return () => ({ addColorStop() {} });
+      if (key === 'measureText') return () => ({ width: 32 });
+      return () => {};
+    },
+    set(target, key, value) {
+      if (key === 'shadowBlur' || key === 'shadowColor') throw new Error(`禁止使用 ${String(key)}`);
+      (target as Record<string, unknown>)[key as string] = value;
+      return true;
+    },
+  });
+  const enemies = [0, 1, 2].map((i) => ({
+    id: i + 1,
+    x: 30 + i * 40,
+    y: i * 10,
+    radius: 12,
+    dead: false,
+    hp: 100,
+    illusionOf: undefined,
+  }));
+  const effects = [
+    ...SECT_ARTS.map((art) => ({
+      x: 0,
+      y: 0,
+      life: 0.4,
+      maxLife: 0.5,
+      radius: 60,
+      color: art.color,
+      kind: 'sect-finisher',
+      text: art.id,
+    })),
+    { x: 0, y: 0, life: 0.4, maxLife: 0.5, radius: 60, color: '#e5d095', kind: 'sect-opening' },
+    {
+      x: 0,
+      y: 0,
+      life: 0.4,
+      maxLife: 0.5,
+      radius: 60,
+      color: '#fff',
+      kind: 'sect-slash',
+      x2: 200,
+      y2: 0,
+    },
+    { x: 0, y: 0, life: 0.4, maxLife: 0.5, radius: 60, color: '#fff', kind: 'sect-starbeam' },
+    { x: 0, y: 0, life: 0.4, maxLife: 0.5, radius: 60, color: '#fff', kind: 'sect-thunder' },
+    {
+      x: 0,
+      y: 0,
+      life: 0.4,
+      maxLife: 0.5,
+      radius: 60,
+      color: '#fff',
+      kind: 'sect-mirror',
+      x2: 40,
+      y2: 0,
+    },
+    {
+      x: 0,
+      y: 0,
+      life: 0.4,
+      maxLife: 0.5,
+      radius: 60,
+      color: '#fff',
+      kind: 'sect-shuttle',
+      x2: 40,
+      y2: 0,
+    },
+    {
+      x: 0,
+      y: 0,
+      life: 0.4,
+      maxLife: 0.5,
+      radius: 60,
+      color: '#fff',
+      kind: 'sect-spear',
+      x2: 40,
+      y2: 0,
+    },
+    {
+      x: 0,
+      y: 0,
+      life: 0.4,
+      maxLife: 0.5,
+      radius: 60,
+      color: '#fff',
+      kind: 'sect-arc',
+      x2: 40,
+      y2: 0,
+    },
+    {
+      x: 0,
+      y: 0,
+      life: 0.4,
+      maxLife: 0.5,
+      radius: 60,
+      color: '#fff',
+      kind: 'sect-chain',
+      x2: 40,
+      y2: 0,
+    },
+    {
+      x: 0,
+      y: 0,
+      life: 0.8,
+      maxLife: 1.1,
+      radius: 0,
+      color: '#fff',
+      kind: 'sect-title',
+      text: '大庚剑阵',
+    },
+  ];
+  for (const art of SECT_ARTS) {
+    for (const mastery of [5, 10]) {
+      const g = {
+        sectArt: {
+          id: art.id,
+          mastery,
+          x: 0,
+          y: 0,
+          radius: art.radius,
+          activeLeft: 2,
+          duration: 4,
+          cooldown: 0,
+          cooldownMax: 20,
+          tickTimer: 0,
+          step: 0,
+          targets: [1, 2],
+          stacks: 6,
+          shield: 40,
+          shieldMax: 80,
+          countered: false,
+          angle: 0,
+        },
+        tribulation: 0,
+        enemies,
+        player: { x: 0, y: 0 },
+        effects,
+      } as unknown as Game;
+      drawSectArtUnderlay(ctx, g, 1, false);
+      drawSectArtOverlay(ctx, g, 1, false);
+    }
+  }
 });

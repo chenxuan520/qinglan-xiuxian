@@ -5,10 +5,6 @@ export const SECT_ART_PERFECT_MASTERY = 10;
 export const SECT_ART_INITIAL_COOLDOWN = 2;
 export const SECT_ART_BOSS_CAP = 0.025;
 
-/** 地面定域阵的最大半径，对齐仙器觉醒 420 px 档位。 */
-export const SECT_ART_GROUND_MAX = 440;
-/** 随身法相的最大半径。 */
-export const SECT_ART_AURA_MAX = 360;
 /** 地面落点搜索最近强敌的半径与距玩家的最大偏移。 */
 export const SECT_ART_GROUND_SEARCH_RANGE = 280;
 export const SECT_ART_GROUND_OFFSET_MAX = 140;
@@ -28,7 +24,15 @@ export const SECT_ART_BLOOD_HALF_WIDTH = 75;
 /** 不动金身破盾/收势金波半径。 */
 export const SECT_ART_GUARD_FINISH_RADIUS = 360;
 /** 森罗骨狱受伤反爆半径。 */
-export const SECT_ART_BONE_COUNTER_RADIUS = 340;
+export const SECT_ART_BONE_COUNTER_RADIUS = 360;
+/** 紫气东来紫电跳链的弹射半径。 */
+export const SECT_ART_SPIRIT_CHAIN_RANGE = 220;
+/** 逆命争天穿透弧刃长度与半宽。 */
+export const SECT_ART_FORBIDDEN_LENGTH = 540;
+export const SECT_ART_FORBIDDEN_HALF_WIDTH = 26;
+/** 逆命争天收势十字刃的长度与半宽。 */
+export const SECT_ART_FORBIDDEN_CROSS_LENGTH = 320;
+export const SECT_ART_FORBIDDEN_CROSS_HALF_WIDTH = 32;
 /** 七灾缠身暴击连锁咒爆半径。 */
 export const SECT_ART_CURSE_CHAIN_RADIUS = 110;
 
@@ -51,23 +55,23 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '大庚剑阵',
     school: 'orthodox',
     placement: 'ground',
-    radius: 380,
-    effect: '剑丝切割阵内妖物并减速，收势合拢斩击。',
+    radius: 420,
+    effect: '剑丝持续绞杀阵内妖物，对残血额外增伤，收势合拢重斩。',
   },
   {
     id: 'haste',
     name: '星斗垂天',
     school: 'orthodox',
     placement: 'aura',
-    radius: 300,
-    effect: '运转时法宝冷却加快，星柱持续落击，收势三柱齐落。',
+    radius: 360,
+    effect: '运转时法宝冷却显著加快，星柱持续落击，收势三柱齐落。',
   },
   {
     id: 'area',
     name: '袖里乾坤',
     school: 'orthodox',
     placement: 'ground',
-    radius: 390,
+    radius: 440,
     effect: '阵内妖物被牵引、普通敌弹变慢，收势震退。',
   },
   {
@@ -75,7 +79,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '不动金身',
     school: 'orthodox',
     placement: 'aura',
-    radius: 300,
+    radius: 360,
     effect: '开阵清散普通敌弹并震退近敌，附护体金罡。',
   },
   {
@@ -83,7 +87,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '岁木长青',
     school: 'orthodox',
     placement: 'aura',
-    radius: 300,
+    radius: 360,
     effect: '延长场上友好区域，持续回血并减速阵内妖物。',
   },
   {
@@ -99,7 +103,7 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '纳灵归海',
     school: 'orthodox',
     placement: 'aura',
-    radius: 300,
+    radius: 360,
     effect: '牵引掉落并射出追踪灵梭，收势环身齐射。',
   },
   {
@@ -108,14 +112,14 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     school: 'orthodox',
     placement: 'target',
     radius: 460,
-    effect: '运转时灵气获取提高，紫雷持续劈击强敌。',
+    effect: '运转时灵气提高（满级转增伤），紫霄连锁雷持续劈击强敌。',
   },
   {
     id: 'blood',
     name: '血河斩道',
     school: 'demonic',
     placement: 'aura',
-    radius: 290,
+    radius: 360,
     effect: '血纹绕身持续扫击，煞意叠满后收势重斩。',
   },
   {
@@ -123,23 +127,23 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '天魔乱舞',
     school: 'demonic',
     placement: 'aura',
-    radius: 290,
-    effect: '运转时移速与法宝冷却加快，魔焰气刃环身。',
+    radius: 360,
+    effect: '运转时移速大增，魔焰高频环斩，气血越低威力越盛。',
   },
   {
     id: 'abyss',
     name: '九幽黄泉',
     school: 'demonic',
     placement: 'ground',
-    radius: 380,
-    effect: '冥寒法域持续侵蚀减速，收势引爆寒潮。',
+    radius: 420,
+    effect: '冥寒法域侵蚀强减速，收势引爆寒潮并短暂冰封非妖王妖物。',
   },
   {
     id: 'bone',
     name: '森罗骨狱',
     school: 'demonic',
     placement: 'aura',
-    radius: 290,
+    radius: 360,
     effect: '骨矛环身穿刺，受伤时反爆骨狱，收势齐发。',
   },
   {
@@ -147,8 +151,8 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '炼魂夺魄',
     school: 'demonic',
     placement: 'ground',
-    radius: 370,
-    effect: '魂丝抽取阵内妖物并回血，斩妖叠魄后收势引爆。',
+    radius: 420,
+    effect: '魂丝抽取阵内妖物并回血，抽魂与斩妖叠魄后收势引爆。',
   },
   {
     id: 'curse',
@@ -171,8 +175,8 @@ const defs: Omit<SectArtDef, 'color'>[] = [
     name: '逆命争天',
     school: 'demonic',
     placement: 'aura',
-    radius: 290,
-    effect: '运转时伤害提高，低血护心减伤，逆命雷刃落击。',
+    radius: 360,
+    effect: '运转时增伤且低血护心减伤，斩出穿透逆命弧刃并十字收势。',
   },
 ];
 
