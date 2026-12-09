@@ -369,28 +369,63 @@ function drawCurseWheel(
   const p = expand(art);
   const R = 220 * (0.45 + 0.55 * p);
   const rot = motion ? time * 0.25 : 0;
-  c.strokeStyle = hexAlpha('#a24b66', 0.42);
-  c.lineWidth = 1.2;
+  const at = (i: number) => {
+    const a = rot + (i / 7) * TAU - Math.PI / 2;
+    return { x: x + Math.cos(a) * R, y: y + Math.sin(a) * R };
+  };
+  // 深色底描边，保证亮地形也有边界
+  c.strokeStyle = hexAlpha('#2a0f18', 0.55);
+  c.lineWidth = 3.6;
   c.beginPath();
   for (let i = 0; i <= 7; i++) {
-    const a = rot + (i / 7) * TAU - Math.PI / 2;
-    const px = x + Math.cos(a) * R,
-      py = y + Math.sin(a) * R;
-    if (i === 0) c.moveTo(px, py);
-    else c.lineTo(px, py);
+    const q = at(i % 7);
+    if (i === 0) c.moveTo(q.x, q.y);
+    else c.lineTo(q.x, q.y);
   }
   c.stroke();
+  c.beginPath();
   for (let i = 0; i < 7; i++) {
-    const a0 = rot + (i / 7) * TAU - Math.PI / 2;
-    const a1 = rot + (((i + 2) % 7) / 7) * TAU - Math.PI / 2;
-    c.beginPath();
-    c.moveTo(x + Math.cos(a0) * R, y + Math.sin(a0) * R);
-    c.lineTo(x + Math.cos(a1) * R, y + Math.sin(a1) * R);
-    c.stroke();
+    const a = at(i),
+      b = at((i + 2) % 7);
+    c.moveTo(a.x, a.y);
+    c.lineTo(b.x, b.y);
   }
+  c.stroke();
+  // 亮色双笔触七芒星
+  glowStroke(
+    c,
+    () => {
+      c.beginPath();
+      for (let i = 0; i <= 7; i++) {
+        const q = at(i % 7);
+        if (i === 0) c.moveTo(q.x, q.y);
+        else c.lineTo(q.x, q.y);
+      }
+    },
+    '#e06a8a',
+    1.8,
+    0.9,
+    '#ffe0ec',
+  );
+  glowStroke(
+    c,
+    () => {
+      c.beginPath();
+      for (let i = 0; i < 7; i++) {
+        const a = at(i),
+          b = at((i + 2) % 7);
+        c.moveTo(a.x, a.y);
+        c.lineTo(b.x, b.y);
+      }
+    },
+    '#c4506e',
+    1.2,
+    0.75,
+    '#ffd6e6',
+  );
   for (let i = 0; i < 7; i++) {
-    const a = rot + (i / 7) * TAU - Math.PI / 2;
-    rune(c, x + Math.cos(a) * R, y + Math.sin(a) * R, 7, '#b46a86', 0.6);
+    const q = at(i);
+    rune(c, q.x, q.y, 9, '#ffb3cc', 0.9);
   }
 }
 
@@ -764,8 +799,8 @@ function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number,
       }
       if (art.mastery >= PERFECT) {
         // 反向十六齿佛光轮 + 外金环
-        c.strokeStyle = hexAlpha('#f3e6b8', 0.55);
-        c.lineWidth = 1.4;
+        c.strokeStyle = hexAlpha('#ffe8b8', 0.82);
+        c.lineWidth = 1.8;
         for (let i = 0; i < 16; i++) {
           const a = -(i / 16) * TAU + (motion ? time * 0.3 : 0);
           c.beginPath();
@@ -1078,8 +1113,8 @@ function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number,
       if (art.mastery >= PERFECT) {
         // 内叠高速三芒星 + 外圈 12 道细碎逆雷尖刺
         const innerR = art.radius * 0.5 * p;
-        c.strokeStyle = hexAlpha('#f3e6b8', 0.6);
-        c.lineWidth = 1.4;
+        c.strokeStyle = hexAlpha('#ffe8b8', 0.82);
+        c.lineWidth = 1.8;
         c.beginPath();
         for (let i = 0; i < 3; i++) {
           const a = (motion ? time * 1.2 : 0) + (i / 3) * TAU - Math.PI / 2;
@@ -1090,6 +1125,7 @@ function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number,
         }
         c.closePath();
         c.stroke();
+        c.lineWidth = 1.6;
         for (let i = 0; i < 12; i++) {
           const a = (i / 12) * TAU + (motion ? -time * 0.6 : 0);
           c.beginPath();
@@ -1520,12 +1556,19 @@ function drawEffect(
       const x2 = e.x2,
         y2 = e.y2;
       if (x2 === undefined || y2 === undefined) break;
+      const dx = x2 - e.x,
+        dy = y2 - e.y;
+      const len = Math.hypot(dx, dy) || 1;
+      const nx = -dy / len,
+        ny = dx / len;
+      const mx = (e.x + x2) / 2 + nx * 18;
+      const my = (e.y + y2) / 2 + ny * 18;
       glowStroke(
         c,
         () => {
           c.beginPath();
           c.moveTo(e.x, e.y);
-          c.lineTo(x2, y2);
+          c.quadraticCurveTo(mx, my, x2, y2);
         },
         color,
         e.radius * 0.5,
@@ -1684,8 +1727,7 @@ export function drawSectArtOverlay(
           if (art.mastery >= PERFECT)
             for (let k = 0; k < 7; k++) {
               const a = (k / 7) * TAU + (reducedMotion ? 0 : time * 0.3);
-              c.fillStyle = hexAlpha(def.color, 0.85);
-              c.fillRect(e.x + Math.cos(a) * 20 - 1.6, e.y - 32 + Math.sin(a) * 20 - 1.6, 3.2, 3.2);
+              sparkle(c, e.x + Math.cos(a) * 20, e.y - 32 + Math.sin(a) * 20, 5, def.color, 0.9);
             }
         } else {
           ring(c, e.x, e.y, e.radius + 8, def.color, 1.6, 0.95);
