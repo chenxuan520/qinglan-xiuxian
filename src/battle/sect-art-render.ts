@@ -1610,8 +1610,8 @@ function drawEffect(
         a * 0.9,
       );
       const tip = quad(sweep);
-      const ahead = quad(Math.min(1, sweep + 0.02));
-      const ang = Math.atan2(ahead.y - tip.y, ahead.x - tip.x);
+      const prev = quad(Math.max(0, sweep - 0.02));
+      const ang = sweep > 0 ? Math.atan2(tip.y - prev.y, tip.x - prev.x) : Math.atan2(dy, dx);
       c.fillStyle = hexAlpha('#fff3d0', a * 0.9);
       c.beginPath();
       c.moveTo(tip.x + Math.cos(ang) * 8, tip.y + Math.sin(ang) * 8);

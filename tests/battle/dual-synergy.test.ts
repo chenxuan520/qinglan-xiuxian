@@ -190,3 +190,54 @@ test('兼修属性在续局、劫海与天劫中生效', () => {
   assert.equal(tribulation.passives.blood, 5);
   assert.ok(Math.abs(tribulation.stats.damage - source.stats.damage) < 1e-9);
 });
+
+test('加入正功不会放大魔功正向收益', () => {
+  const blood = makeGame('dual', { blood: 5 });
+  const bloodPlus = makeGame('dual', { blood: 5, duration: 5 });
+  assert.ok(Math.abs(blood.stats.damage - bloodPlus.stats.damage) < 1e-9, '血煞增伤不放大');
+
+  const curse = makeGame('dual', { curse: 5 });
+  const cursePlus = makeGame('dual', { curse: 5, power: 5 });
+  assert.ok(Math.abs(curse.stats.crit - cursePlus.stats.crit) < 1e-9, '厄运暴击不放大');
+  assert.ok(
+    Math.abs(curse.stats.criticalDamage - cursePlus.stats.criticalDamage) < 1e-9,
+    '厄运暴伤不放大',
+  );
+
+  const abyss = makeGame('dual', { abyss: 5 });
+  const abyssPlus = makeGame('dual', { abyss: 5, duration: 5 });
+  assert.ok(Math.abs(abyss.stats.area - abyssPlus.stats.area) < 1e-9, '九幽范围不放大');
+
+  const devour = makeGame('dual', { devour: 5 });
+  const devourPlus = makeGame('dual', { devour: 5, power: 5 });
+  assert.ok(
+    Math.abs(devour.stats.killHeal - devourPlus.stats.killHeal) < 1e-9,
+    '噬魂斩妖回血不放大',
+  );
+
+  const bone = makeGame('dual', {});
+  choosePassive(bone, 'bone');
+  const bonePlus = makeGame('dual', { power: 5 });
+  choosePassive(bonePlus, 'bone');
+  assert.equal(bone.player.maxHp, bonePlus.player.maxHp, '白骨气血不放大');
+});
+
+test('choose 领悟魔功或正功都会立即同步受协同影响的气血', () => {
+  const guardOnly = makeGame('dual', {});
+  choosePassive(guardOnly, 'guard');
+  const guardMax = guardOnly.player.maxHp;
+  choosePassive(guardOnly, 'blood');
+  assert.ok(guardOnly.player.maxHp > guardMax, '已有守身时领悟血煞应抬高气血');
+  assert.equal(guardOnly.player.hp, guardOnly.player.maxHp, '应回满新增气血');
+
+  const base = makeGame('dual', {});
+  const g = makeGame('dual', {});
+  choosePassive(g, 'frenzy');
+  const frenzyMax = g.player.maxHp;
+  assert.ok(frenzyMax < base.player.maxHp, '天魔应扣气血');
+  choosePassive(g, 'power');
+  const oneOrthodox = g.player.maxHp;
+  assert.ok(oneOrthodox > frenzyMax, '第一门正功应恢复一半扣除');
+  choosePassive(g, 'haste');
+  assert.equal(g.player.maxHp, base.player.maxHp, '第二门正功应完全免除天魔扣血');
+});
