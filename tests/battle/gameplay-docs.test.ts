@@ -13,6 +13,7 @@ import {
   MAX_WEAPON_LEVEL,
   ROOT_STARTERS,
   SPIRIT_ROOTS,
+  TREASURES,
   STAGES,
   STAGE_COMBAT_SCALING,
   STAGE_CULTIVATION_RATES,
@@ -38,6 +39,7 @@ import { trainingCost } from '../../src/items/training.ts';
 import { ENEMY_CONTROL } from '../../src/battle/regional-hazards.ts';
 import { REGIONAL_DAMAGE_MULTIPLIER } from '../../src/battle/enemy-stats.ts';
 import { Game } from '../../src/battle/game.ts';
+import { catalogPanel } from '../../src/content/catalog-ui.ts';
 import {
   bossSkills,
   bossSkillCooldown,
@@ -580,4 +582,14 @@ test('兼修正魔互济系数在路线卡、指南与玩法文档中一致', ()
   const guide = GUIDE_TABS.map((tab) => guideContent(tab.id)).join('');
   assert.ok(guide.includes(`正向效果 +${bonus}%`));
   assert.ok(guide.includes(`负面代价 -${reduction}%`));
+  const save = freshSave('heaven', ['metal'], 'dual', () => 0.5);
+  const catalog = catalogPanel(save, {
+    panel: 'arsenal',
+    catalogTreasures: TREASURES,
+    schoolFilter: 'all',
+    selectedTreasure: save.starter,
+    bookTab: 'passives',
+  }).body;
+  assert.ok(catalog.includes(`每门魔功令正功效果 +${bonus}%`), '藏器阁正功系数');
+  assert.ok(catalog.includes(`每门正功令魔功负面 -${reduction}%`), '藏器阁魔功系数');
 });
