@@ -597,6 +597,7 @@ function finishArt(host: SectArtHost, art: SectArtState, ops: SectArtOps): void 
         }
       } else {
         const primary = highestHp(host, host.player, SECT_ART_TARGET_RADIUS) ?? targets[0];
+        if (!primary) break;
         const plan: { e: Enemy; offset: number }[] = targets.map((e) => ({ e, offset: 0 }));
         const extra = 3 - targets.length;
         const offsets = extra === 2 ? [-36, 36] : [36];

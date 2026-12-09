@@ -1050,3 +1050,11 @@ test('紫气收势对两个目标各落一雷，第三道补到最高血量目�
   assert.ok(high.hp < hh, '高血目标中雷');
   assert.ok(low.hp < lh, '第二个目标也应至少中 1 雷');
 });
+
+test('紫气收势在 460 内无目标时不崩溃并进入蓄势', () => {
+  const g = makeGame('spirit', 10);
+  start(g);
+  g.sectArt!.activeLeft = 0.001;
+  assert.doesNotThrow(() => g.update(0.02));
+  assert.ok(g.sectArt!.cooldown > 0, '收势后应进入蓄势');
+});
