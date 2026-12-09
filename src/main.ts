@@ -2238,6 +2238,7 @@ function handleAction(action: string, id?: string) {
   ) {
     const next = structuredClone(save);
     next.lifeMode = id;
+    next.difficulty = savedDifficulty(next);
     try {
       writeSave(next, null);
     } catch {

@@ -1036,19 +1036,34 @@ test('十六门绝学在 5/10 阶渲染不抛错且不设置 shadowBlur', () => 
   }
 });
 
-test('紫气收势对两个目标各落一雷，第三道补到最高血量目标', () => {
+test('紫气收势对两个目标各落一雷，第三道补到最高血量目标并守 2.5%', () => {
   const g = makeGame('spirit', 10);
-  const high = boss(g, 100);
-  const low = boss(g, 200);
+  const high = g.spawnEnemy(1, false, false, { x: 100, y: 0 });
   high.hp = high.maxHp = 2e9;
+  high.speed = 0;
+  const low = g.spawnEnemy(1, false, false, { x: 200, y: 0 });
   low.hp = low.maxHp = 1e9;
+  low.speed = 0;
   start(g);
   const hh = high.hp,
     lh = low.hp;
   g.sectArt!.activeLeft = 0.001;
   g.update(0.02);
-  assert.ok(high.hp < hh, '高血目标中雷');
-  assert.ok(low.hp < lh, '第二个目标也应至少中 1 雷');
+  const hd = hh - high.hp,
+    ld = lh - low.hp;
+  assert.ok(ld > 0, '第二个目标也应至少中 1 雷');
+  assert.ok(hd > ld * 1.8, `高血目标应吃 2 道（实得 ${hd / ld} 倍）`);
+
+  const capped = makeGame('spirit', 10);
+  const b1 = boss(capped, 100);
+  const b2 = boss(capped, 200);
+  b1.hp = b1.maxHp = 1000;
+  b2.hp = b2.maxHp = 1000;
+  start(capped);
+  capped.sectArt!.activeLeft = 0.001;
+  capped.update(0.02);
+  assert.ok(1000 - b1.hp <= 25 + 1e-6, `主妖王 2 雷合计 ${1000 - b1.hp}`);
+  assert.ok(1000 - b2.hp <= 25 + 1e-6, `次妖王 1 雷 ${1000 - b2.hp}`);
 });
 
 test('紫气收势在 460 内无目标时不崩溃并进入蓄势', () => {
@@ -1057,4 +1072,22 @@ test('紫气收势在 460 内无目标时不崩溃并进入蓄势', () => {
   g.sectArt!.activeLeft = 0.001;
   assert.doesNotThrow(() => g.update(0.02));
   assert.ok(g.sectArt!.cooldown > 0, '收势后应进入蓄势');
+});
+
+test('九幽冰封在续局快照中保留', () => {
+  const g = makeGame('abyss', 10);
+  const mob = g.spawnEnemy(1, false, false, { x: 120, y: 0 });
+  mob.hp = mob.maxHp = 1e9;
+  mob.speed = 0;
+  g.time = 10;
+  start(g);
+  g.sectArt!.activeLeft = 0.001;
+  g.update(0.02);
+  assert.ok((mob.frozenUntil ?? 0) >= 11.5 - 1e-6);
+  g.pause();
+  const restored = Game.restore(g.save, g.snapshot());
+  assert.ok(restored);
+  const back = restored!.enemies.find((e) => e.id === mob.id);
+  assert.ok(back, '冻结目标应恢复到续局');
+  assert.equal(back!.frozenUntil, mob.frozenUntil);
 });

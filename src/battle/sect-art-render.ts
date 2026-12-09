@@ -1076,7 +1076,7 @@ function drawMotif(c: CanvasRenderingContext2D, art: SectArtState, time: number,
         c.lineWidth = 2;
         c.beginPath();
         for (let i = 0; i < 3; i++) {
-          const a = spin * dir + (i / 3) * TAU - Math.PI / 2;
+          const a = spin * dir + (i / 3) * TAU - Math.PI / 2 + (dir < 0 ? Math.PI : 0);
           const x = art.x + Math.cos(a) * outerR,
             y = art.y + Math.sin(a) * outerR;
           if (i === 0) c.moveTo(x, y);
@@ -1295,6 +1295,7 @@ function drawFinisher(
           e.y + Math.sin(ang) * e.radius * p * 0.5,
           5,
           color,
+          a,
         );
       }
       break;
@@ -1563,24 +1564,59 @@ function drawEffect(
         ny = dx / len;
       const mx = (e.x + x2) / 2 + nx * 18;
       const my = (e.y + y2) / 2 + ny * 18;
+      const sweep = Math.min(1, p * 2.4);
+      const steps = 18;
+      const half = e.radius * 0.9;
+      const quad = (t: number) => {
+        const mt = 1 - t;
+        return {
+          x: mt * mt * e.x + 2 * mt * t * mx + t * t * x2,
+          y: mt * mt * e.y + 2 * mt * t * my + t * t * y2,
+        };
+      };
+      const widthAt = (t: number) =>
+        half * Math.sin(Math.PI * t) * Math.sqrt(Math.max(0, 1 - t / Math.max(sweep, 1e-6)));
+      c.globalCompositeOperation = 'lighter';
+      c.fillStyle = hexAlpha(color, a * 0.45);
+      c.beginPath();
+      for (let i = 0; i <= steps; i++) {
+        const t = (i / steps) * sweep;
+        const q = quad(t);
+        const w = widthAt(t);
+        if (i === 0) c.moveTo(q.x + nx * w, q.y + ny * w);
+        else c.lineTo(q.x + nx * w, q.y + ny * w);
+      }
+      for (let i = steps; i >= 0; i--) {
+        const t = (i / steps) * sweep;
+        const q = quad(t);
+        const w = widthAt(t);
+        c.lineTo(q.x - nx * w, q.y - ny * w);
+      }
+      c.closePath();
+      c.fill();
+      c.globalCompositeOperation = 'source-over';
       glowStroke(
         c,
         () => {
           c.beginPath();
-          c.moveTo(e.x, e.y);
-          c.quadraticCurveTo(mx, my, x2, y2);
+          for (let i = 0; i <= steps; i++) {
+            const q = quad((i / steps) * sweep);
+            if (i === 0) c.moveTo(q.x, q.y);
+            else c.lineTo(q.x, q.y);
+          }
         },
-        color,
-        e.radius * 0.5,
+        '#fff3d0',
+        2.4,
         a * 0.9,
-        '#ffe0b0',
       );
-      const ang = Math.atan2(y2 - e.y, x2 - e.x);
+      const tip = quad(sweep);
+      const ahead = quad(Math.min(1, sweep + 0.02));
+      const ang = Math.atan2(ahead.y - tip.y, ahead.x - tip.x);
       c.fillStyle = hexAlpha('#fff3d0', a * 0.9);
       c.beginPath();
-      c.moveTo(x2 + Math.cos(ang) * 10, y2 + Math.sin(ang) * 10);
-      c.lineTo(x2 + Math.cos(ang + 2.4) * 7, y2 + Math.sin(ang + 2.4) * 7);
-      c.lineTo(x2 + Math.cos(ang - 2.4) * 7, y2 + Math.sin(ang - 2.4) * 7);
+      c.moveTo(tip.x + Math.cos(ang) * 8, tip.y + Math.sin(ang) * 8);
+      c.lineTo(tip.x + Math.cos(ang + 2.4) * 5, tip.y + Math.sin(ang + 2.4) * 5);
+      c.lineTo(tip.x + Math.cos(ang - 2.4) * 5, tip.y + Math.sin(ang - 2.4) * 5);
       c.closePath();
       c.fill();
       break;
@@ -1601,7 +1637,7 @@ function drawEffect(
             ny = dx / len;
           for (let k = 1; k <= 6; k++) {
             const t = k / 6;
-            const off = Math.sin(k * 1.9) * 10;
+            const off = k === 6 ? 0 : Math.sin(k * 1.9) * 10;
             c.lineTo(e.x + dx * t + nx * off, e.y + dy * t + ny * off);
           }
         },
