@@ -59,6 +59,7 @@ export default defineConfig(({ mode }) => {
     define: {
       __QINGLAN_VERSION__: JSON.stringify(version),
       __QINGLAN_STANDALONE__: standalone,
+      __QINGLAN_STRONG_AI__: !standalone && process.env.VITE_STRONG_AI === '1',
     },
   };
 });

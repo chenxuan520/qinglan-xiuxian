@@ -1,5 +1,6 @@
 import { STANDALONE } from '../core/build-mode.ts';
 import { assetUrl } from '../core/asset-url.ts';
+import { strongAutoplayClient } from '../battle/strong-autoplay-client.ts';
 
 const build = typeof __QINGLAN_BUILD_ID__ === 'undefined' ? '' : __QINGLAN_BUILD_ID__;
 type Progress = { count: number; total: number; bytes: number; totalBytes: number };
@@ -242,6 +243,11 @@ export async function offlineAction(action: string) {
     update({ checking: true, error: '', notice: '' });
     try {
       const result = await request('clear');
+      // 等当前加载完成再清理，避免下载的迟到写入把刚清除的缓存重新建立。
+      if (strongAutoplayClient?.state === 'loading') await strongAutoplayClient.preload();
+      for (const name of await caches.keys()) {
+        if (name.startsWith('qinglan-strong-ai-')) await caches.delete(name);
+      }
       update({
         ...result,
         error: '',

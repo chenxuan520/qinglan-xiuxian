@@ -223,3 +223,65 @@ test('关闭后、存活轮询触发前返回的平台配置也不能迟到注�
   await new Promise<void>((r) => setImmediate(r));
   assert.equal(captured.scripts.length, 0, '200ms轮询前也须核对实际存活状态');
 });
+
+test('第五广告位沿用SDK完成、无库存、静默与关闭保护，失败只通知占位不解锁', async (t) => {
+  const captured = sdk(t),
+    module = await fresh(),
+    settings = google();
+  settings.placements['strong-ai'] = 'managed-strong-ai';
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  for (const outcome of ['viewed', 'noAdPreloaded', 'silent', 'closed']) {
+    let watched = 0,
+      fallback = 0,
+      alive = true;
+    watchAdPlacement({
+      provider: module.createAdsenseProvider(settings),
+      placement: 'strong-ai',
+      host: {} as HTMLElement,
+      alive: () => alive,
+      onWatched: () => watched++,
+      onFallback: () => fallback++,
+      timeoutMs: 100,
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const event = captured.breaks.at(-1);
+    assert.equal(event.name, 'managed-strong-ai');
+    if (outcome === 'viewed') {
+      event.beforeAd();
+      t.mock.timers.tick(1000);
+      assert.equal(watched, 0);
+      assert.equal(fallback, 0);
+      event.adViewed();
+    } else if (outcome === 'noAdPreloaded') {
+      event.adBreakDone({ breakStatus: outcome });
+    } else if (outcome === 'closed') alive = false;
+    t.mock.timers.tick(1000);
+    event.adViewed();
+    event.adDismissed();
+    assert.equal(watched, outcome === 'viewed' ? 1 : 0);
+    assert.equal(fallback, ['noAdPreloaded', 'silent'].includes(outcome) ? 1 : 0);
+  }
+});
+
+test('第五广告位SDK脚本加载失败回退一次，迟到成功不能解锁', async (t) => {
+  const captured = sdk(t, false),
+    module = await fresh();
+  let watched = 0,
+    fallback = 0;
+  watchAdPlacement({
+    provider: module.createAdsenseProvider(google()),
+    placement: 'strong-ai',
+    alive: () => true,
+    onWatched: () => watched++,
+    onFallback: () => fallback++,
+  });
+  assert.equal(captured.scripts.length, 1);
+  const loaded = captured.scripts[0].onload;
+  captured.scripts[0].onerror(Error('local-sdk-load-failure'));
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  loaded();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  assert.equal(fallback, 1);
+  assert.equal(watched, 0);
+  assert.equal(captured.breaks.length, 0);
+});

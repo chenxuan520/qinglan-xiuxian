@@ -170,6 +170,22 @@ test('另一页完成新旧版本缓存后不继续显示旧清除提示', async
   }
 });
 
+test('清除离线缓存同时删除所有版本超强资源，设备解锁和存档均保留', async () => {
+  for (const registered of [false, true]) {
+    const h = harness('/', registered);
+    h.saved.set('qinglan-strong-ai-unlocked-v1', '1');
+    const before = [...h.saved];
+    h.names.add('qinglan-strong-ai-v1');
+    h.names.add('qinglan-strong-ai-v2');
+    h.names.add('another-cache');
+    h.api.initOffline();
+    await h.api.checkOffline();
+    await h.api.offlineAction('offline-clear');
+    assert.deepEqual([...h.names], ['another-cache']);
+    assert.deepEqual([...h.saved], before);
+  }
+});
+
 test('清除过程中重开设置不会解锁缓存或并发清除', async () => {
   const h = harness('/', true);
   h.api.initOffline();

@@ -84,7 +84,7 @@ test('同广告位按完整整数票权重抽取，旧广告默认1，禁用与�
   assert.equal(calls, 2, '尾部余数被拒绝，不能偏向第一张票');
 });
 
-test('平台配置仅接受真实Google字段与四个广告位，空client不能启用Google', () => {
+test('平台配置仅接受真实Google字段与五个广告位，空client不能启用Google', () => {
   assert.equal(validAdPlatformSettings(defaultAdPlatformSettings()), true);
   assert.equal(validAdPlatformSettings(settings('adsense')), true);
   for (const patch of [

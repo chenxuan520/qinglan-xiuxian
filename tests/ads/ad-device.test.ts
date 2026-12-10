@@ -13,7 +13,13 @@ import { currentHouseAdDevice, requestHouseAd } from '../../src/ads/ads-house.ts
 import { adWorker as worker } from '../helpers/house-ads.ts';
 import { adStore, adEnv, adSessionFixture, exampleAd } from '../helpers/house-ads.ts';
 const mobileImageUrl = 'https://example.test/mobile.webp';
-const deviceAd = { ...exampleAd, desktopWeight: 2, mobileWeight: 3, mobileImageUrl };
+const deviceAd = {
+  ...exampleAd,
+  placements: [...HOUSE_AD_PLACEMENTS],
+  desktopWeight: 2,
+  mobileWeight: 3,
+  mobileImageUrl,
+};
 const valid = (ad: unknown) => validHouseAdConfig({ revision: 0, campaigns: [ad] });
 
 test('双端0权重可空链接，正权重必须有本端图片及跳转；原单权重仍保持原图兼容', () => {
@@ -90,7 +96,7 @@ test('手机电脑分别按票抽取：0不参与且不落回旧权重，全0不
   assert.equal(weightedHouseAd([zero], 'revive', undefined, 'desktop'), null);
 });
 
-test('实际Worker+SQLite按渠道筛选四广告位、0不下发凭条；缺device兼容UA/CH，非法渠道拒绝', async (t) => {
+test('实际Worker+SQLite按渠道筛选五广告位、0不下发凭条；缺device兼容UA/CH，非法渠道拒绝', async (t) => {
   const store = adStore(),
     env = adEnv(store),
     session = await adSessionFixture(store),

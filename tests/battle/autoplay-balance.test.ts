@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { AUTOPLAY_BUILDS } from '../../src/battle/autoplay-build.ts';
+import { AUTOPLAY_BUILDS as ALL_AUTOPLAY_BUILDS } from '../../src/battle/autoplay-build.ts';
 import { ROOT_STARTERS, STAGES } from '../../src/core/data.ts';
 import { caseKey } from '../../scripts/balance/balance-policy.ts';
 import { simulateCampaign, type CampaignSample } from '../../scripts/balance/balance-simulation.ts';
@@ -27,6 +27,8 @@ import {
   eligibleAutoplayRun,
 } from '../../scripts/perf/restore-autoplay-report.ts';
 
+// 既有日报只比较五种普通规则策略；超强依赖另行加载的冻结参数。
+const AUTOPLAY_BUILDS = ALL_AUTOPLAY_BUILDS.filter((mode) => mode.id !== 'strong');
 function report(): AutoplayReport {
   return {
     schemaVersion: 1,

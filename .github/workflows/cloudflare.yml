@@ -20,6 +20,7 @@ jobs:
     env:
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: 6dfe244c6d35a2d3ed3ae6488bf64cfc
+      QINGLAN_AI_WEIGHTS_URL: ${{ vars.QINGLAN_AI_WEIGHTS_URL }}
     steps:
       - name: Skip when token is not configured
         if: env.CLOUDFLARE_API_TOKEN == ''
@@ -39,6 +40,6 @@ jobs:
       - name: Install dependencies
         if: env.CLOUDFLARE_API_TOKEN != ''
         run: npm ci
-      - name: Build, restore promo video and deploy
+      - name: Build, restore promo video and AI weights, and deploy
         if: env.CLOUDFLARE_API_TOKEN != ''
         run: npm run deploy:cloudflare

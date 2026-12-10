@@ -31,7 +31,7 @@ import {
   LOCAL_AD_CAPTCHA,
 } from '../helpers/house-ads.ts';
 
-test('广告配置封闭校验HTTPS链接、20条上限、唯一身份与四个合法广告位', () => {
+test('广告配置封闭校验HTTPS链接、20条上限、唯一身份与五个合法广告位', () => {
   const config = { revision: 0, campaigns: [structuredClone(exampleAd)] };
   assert.equal(validHouseAdConfig(config), true);
   assert.equal(validHouseAdConfig({ revision: 0, campaigns: [] }), true);
@@ -77,7 +77,7 @@ test('电脑和手机图片可分别配置，旧投放可读，手机地址沿�
   assert.match(LOGIN_HTML, /<form[^>]*method="post"[^>]*action="\/ads\/admin\/login"/);
   assert.match(ADMIN_HTML, /<form[^>]*method="post"[^>]*action="\/ads\/admin\/password"/);
   const mobileImageUrl = 'https://xiuxian.011203.xyz/assets/journey-map-mobile.webp';
-  const campaign = { ...exampleAd, mobileImageUrl };
+  const campaign = { ...exampleAd, mobileImageUrl, placements: [...HOUSE_AD_PLACEMENTS] };
   assert.equal(validHouseAdConfig({ revision: 0, campaigns: [exampleAd] }), true);
   assert.equal(validHouseAdConfig({ revision: 0, campaigns: [campaign] }), true);
   for (const value of [
@@ -317,7 +317,10 @@ test('真实Worker+SQLite保存投放，公开接口只返回该位置已启用�
   });
   const config = {
     revision: 0,
-    campaigns: [exampleAd, { ...exampleAd, id: 'disabled', enabled: false }],
+    campaigns: [
+      { ...exampleAd, placements: [...HOUSE_AD_PLACEMENTS] },
+      { ...exampleAd, id: 'disabled', enabled: false },
+    ],
   };
   assert.equal(
     (await admin('/ads/admin/config', 'PUT', config, 'https://evil.example')).status,

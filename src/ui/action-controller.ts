@@ -33,6 +33,8 @@ import type {
   treasure,
 } from '../core/data.ts';
 import { changeAutoplayBuild } from '../battle/autoplay-build.ts';
+import { strongAutoplayClient } from '../battle/strong-autoplay-client.ts';
+import type { StrongAutoplaySettings } from './strong-autoplay-settings.ts';
 import { clearLegacyEndless } from '../battle/endless.ts';
 import { compactHud } from '../battle/compact-hud.ts';
 import { sectEntryMedicinePool } from '../town/mortal.ts';
@@ -435,6 +437,7 @@ export interface ActionShell {
   sceneLoading: boolean;
   readonly settingsContent: typeof settingsContent;
   readonly refreshAutoplaySettings: (focusId?: string) => void;
+  readonly strongAutoplaySettings?: StrongAutoplaySettings | null;
   readonly settlementModal: typeof settlementModal;
   readonly showAuction: () => void;
   readonly startAdCountdown: (action: string, label: string) => void;
@@ -1513,6 +1516,8 @@ function handleSaveTransfer(shell: ActionShell, action: string): boolean {
     return true;
   }
   if (action === 'import-save' && !shell.game && shell.panel === 'settings') {
+    shell.strongAutoplaySettings?.close();
+    shell.refreshAutoplaySettings();
     shell.document.querySelector<HTMLInputElement>('#save-import')?.click();
     return true;
   }
@@ -1782,6 +1787,7 @@ function handleToggles(shell: ActionShell, action: string): boolean {
       return true;
     }
     shell.save.autoplay = next.autoplay;
+    strongAutoplayClient?.reset();
     shell.clearInput();
     shell.aiChoiceTime = 0;
     shell.nextAiMove = 0;
@@ -1810,6 +1816,8 @@ function handleToggles(shell: ActionShell, action: string): boolean {
 
 // 关闭与返回首页，以及设置、关于、指南、丹药和各修行面板。
 function handlePanels(shell: ActionShell, action: string, id?: string): boolean {
+  if (shell.panel === 'settings' && shell.strongAutoplaySettings?.handleAction(action, id))
+    return true;
   if (action === 'close') {
     if (shell.panel === 'treasure-detail' && shell.treasureReturn) {
       const location = shell.treasureReturn;
@@ -1903,6 +1911,8 @@ function handlePanels(shell: ActionShell, action: string, id?: string): boolean 
   if (action === 'autoplay-build' || action === 'autoplay-target') {
     if (shell.panel !== 'settings' || shell.game) return true;
     const [field, value] = action === 'autoplay-build' ? ['mode', id ?? ''] : (id ?? '').split(':');
+    // 超强必须由独立解锁/加载事务处理，不能走普通设置的同步保存。
+    if (field === 'mode' && value === 'strong') return true;
     const build = changeAutoplayBuild(shell.save.autoplayBuild, field, value ?? '');
     if (!build) return true;
     const next = shell.structuredClone(shell.save);
@@ -1912,11 +1922,12 @@ function handlePanels(shell: ActionShell, action: string, id?: string): boolean 
     } catch {
       if (!shell.saveLock) {
         shell.refreshAutoplaySettings();
-        shell.toast('培养倾向尚未保存，请重试');
+        shell.toast('自动策略尚未保存，请重试');
       }
       return true;
     }
     shell.save.autoplayBuild = build;
+    strongAutoplayClient?.reset();
     shell.refreshAutoplaySettings(
       action === 'autoplay-build' ? 'autoplay-build-mode' : `autoplay-build-target-${field}`,
     );

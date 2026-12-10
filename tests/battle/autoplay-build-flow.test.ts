@@ -51,6 +51,7 @@ function harness(pending = false) {
     lifespanInfo,
     tribulationDue,
     game: null,
+    strongAutoplaySettings: null,
     pendingRun: run,
     panel: 'settings',
     saveLock: null,

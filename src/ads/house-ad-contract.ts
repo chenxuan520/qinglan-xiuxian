@@ -5,6 +5,7 @@ export const HOUSE_AD_PLACEMENTS = [
   'reward-root',
   'reward-supplies',
   'lifespan',
+  'strong-ai',
 ] as const;
 export type HouseAdPlacement = (typeof HOUSE_AD_PLACEMENTS)[number];
 export type HouseAdDevice = 'desktop' | 'mobile';

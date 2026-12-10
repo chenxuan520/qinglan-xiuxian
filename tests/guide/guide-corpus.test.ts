@@ -49,6 +49,7 @@ test('指南及答疑重试只取对应分块，不被同前缀模块抢先匹�
     { path: 'assets/guide-ask-client-_23efGHi.js' },
     { path: 'assets/guide-ask-Q1w2e3r4.js' },
     { path: 'assets/guide-z9y8x7w6.js' },
+    { path: 'assets/neural-autoplay-a1b2c3d4.js' },
   ];
   assert.equal(lazyModulePath(resources, 'guide'), 'assets/guide-z9y8x7w6.js');
   assert.equal(lazyModulePath(resources, 'guide-ask'), 'assets/guide-ask-Q1w2e3r4.js');
@@ -57,6 +58,7 @@ test('指南及答疑重试只取对应分块，不被同前缀模块抢先匹�
     'assets/guide-ask-client-_23efGHi.js',
   );
   assert.equal(lazyModulePath(resources, 'missing'), undefined);
+  assert.equal(lazyModulePath(resources, 'neural-autoplay'), 'assets/neural-autoplay-a1b2c3d4.js');
   const root = fileURLToPath(new URL('../../', import.meta.url));
   const files = readdirSync(join(root, 'src'), { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && entry.name.endsWith('.ts'))
@@ -82,7 +84,8 @@ test('指南及答疑重试只取对应分块，不被同前缀模块抢先匹�
     };
     visit(source);
   }
-  assert.equal(names.size, 15);
+  assert.equal(names.size, 16);
+  assert.ok(names.has('neural-autoplay'));
   const filename = join(root, 'src/core/module-source.ts');
   const source = ts.createSourceFile(
     filename,

@@ -80,6 +80,7 @@ function harness(pending: boolean) {
     chronicleSource: { observe() {} },
     hideAchievementNotice() {},
     saveLock: null,
+    strongAutoplaySettings: null,
     lastSaveText: stored,
     pendingRun: run,
     game: null,

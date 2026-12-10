@@ -6,7 +6,6 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
-  AUTOPLAY_BUILDS,
   AUTOPLAY_TARGET_SLOTS,
   type AutoplayBuild,
   type AutoplayBuildMode,
@@ -17,6 +16,7 @@ import { runCases } from './balance-gate.ts';
 import { verifyCoverage } from './balance-metrics.ts';
 import type { CampaignSample } from './balance-simulation.ts';
 import {
+  AUTOPLAY_REPORT_MODES as AUTOPLAY_BUILDS,
   autoplayInterval,
   validAutoplayReport,
   type AutoplayReport,

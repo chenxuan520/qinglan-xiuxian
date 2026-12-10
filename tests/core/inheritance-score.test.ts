@@ -304,6 +304,8 @@ test('实际轮回重置不带旧赠物时清零承缘估值、道心扣减和�
     save.lifeMode = 'extreme';
     save.adUsage.supplies = 12;
     save.prologueSeen = true;
+    save.autoplayBuild = { mode: 'strong', targets: ['ice', 'skull', '', '', '', ''] };
+    const autoplayBuild = structuredClone(save.autoplayBuild);
     const writes: SaveData[] = [];
     let rendered = 0;
     const noop = () => {};
@@ -359,6 +361,7 @@ test('实际轮回重置不带旧赠物时清零承缘估值、道心扣减和�
       importSave(exportSave(save, null)).save,
     ]) {
       assert.equal(restored.inheritanceValue, 0);
+      assert.deepEqual(restored.autoplayBuild, autoplayBuild, '轮回与往返保留超强策略');
       assert.equal(journeyScore(restored).inheritancePenalty, 0);
       assert.equal(journeyScore(restored).clarityFactor, 1.1);
     }

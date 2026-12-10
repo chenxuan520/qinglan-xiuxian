@@ -43,6 +43,7 @@ test('结算保存失败保留原奖励，禁止won坏快照与旁路交互；�
     const frames: unknown[][] = [];
     const c: any = {
       game,
+      strongAutoplayClient: null,
       save,
       settled: false,
       pendingRun: null,

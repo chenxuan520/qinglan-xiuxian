@@ -15,6 +15,7 @@ export const defaultAdPlatformSettings = (): AdPlatformSettings => ({
       'reward-root': 'qinglan-reward-root',
       'reward-supplies': 'qinglan-reward-supplies',
       lifespan: 'qinglan-lifespan',
+      'strong-ai': 'qinglan-strong-ai',
     },
   },
 });
@@ -44,4 +45,26 @@ export function validAdPlatformSettings(v: unknown): v is AdPlatformSettings {
         /^[a-zA-Z0-9_-]{1,80}$/.test(String((a.placements as Record<string, unknown>)[p])),
     )
   );
+}
+
+// 只在读取旧配置时补新增名称；其余缺字段、未知键与非法值仍走完整校验。
+export function readAdPlatformSettings(value: unknown): AdPlatformSettings | null {
+  if (
+    object(value) &&
+    object(value.adsense) &&
+    object(value.adsense.placements) &&
+    !Object.hasOwn(value.adsense.placements, 'strong-ai')
+  ) {
+    value = {
+      ...value,
+      adsense: {
+        ...value.adsense,
+        placements: {
+          ...value.adsense.placements,
+          'strong-ai': defaultAdPlatformSettings().adsense.placements['strong-ai'],
+        },
+      },
+    };
+  }
+  return validAdPlatformSettings(value) ? value : null;
 }

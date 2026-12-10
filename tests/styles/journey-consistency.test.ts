@@ -127,6 +127,7 @@ function endingHarness(blocked = false) {
   const context: any = {
     save,
     game,
+    strongAutoplayClient: null,
     pendingRun: null,
     structuredClone,
     realmInfo,

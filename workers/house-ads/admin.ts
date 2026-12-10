@@ -16,7 +16,7 @@ export const ADMIN_CSS = `
 export const ADMIN_SCRIPT = String.raw`'use strict';
 const list=document.getElementById('campaigns'),status=document.getElementById('status'),summary=document.getElementById('summary');
 const add=document.getElementById('add'),save=document.getElementById('save'),reload=document.getElementById('reload');
-const places=[['revive','复活'],['reward-root','自选灵根'],['reward-supplies','物资补给'],['lifespan','借寿']];
+const places=[['revive','复活'],['reward-root','自选灵根'],['reward-supplies','物资补给'],['lifespan','借寿'],['strong-ai','超强自动策略']];
 let revision=0,loaded=false,busy=false,dirty=false;
 const message=(text,error=false)=>{status.textContent=text;status.dataset.error=String(error);};
 function controls(){save.disabled=busy||!loaded;reload.disabled=busy;add.disabled=busy||!loaded||list.querySelectorAll('.campaign').length>=20;summary.textContent=loaded?(list.querySelectorAll('.campaign').length+' 条广告'+(dirty?' · 有未保存的修改':' · 已同步')):'尚未载入配置';document.querySelectorAll('#campaigns input,#campaigns button,#platform-settings select,#google-settings input').forEach(e=>{e.disabled=busy;});}

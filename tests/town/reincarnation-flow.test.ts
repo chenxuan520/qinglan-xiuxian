@@ -178,6 +178,7 @@ function harness(save: SaveData) {
     },
     settlementRetryAt: 0,
     saveLock: null,
+    strongAutoplaySettings: null,
     unreadableBackedUp: false,
     lastSaveText: null,
     writes,

@@ -234,7 +234,8 @@ test('预热接口按端正权重/启用状态返回图片，Google不返回，�
     assert.deepEqual(mobile.images, [origin + '/mobile.webp']);
     assert.equal(mobile.ads['reward-supplies'].id, exampleAd.id);
     assert.equal('receipt' in mobile, false);
-    assert.equal(Object.keys(mobile.ads).length, 4);
+    assert.equal(Object.keys(mobile.ads).length, 5);
+    assert.equal(mobile.ads['strong-ai'], null, '旧投放不自动扩到第五广告位');
     const desktop = (await (await preload('desktop')).json()) as any;
     assert.deepEqual(desktop.images, []);
     assert.ok(Object.values(desktop.ads).every((ad) => ad === null));

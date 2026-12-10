@@ -1,4 +1,5 @@
 import { autoplayChoice, autoplayInput, autoplayMoveInterval } from './autoplay.ts';
+import { strongAutoplayClient } from './strong-autoplay-client.ts';
 import { compactHud } from './compact-hud.ts';
 import { FrameRate } from './frame-rate.ts';
 import { computeManualInput } from './input-controller.ts';
@@ -104,6 +105,9 @@ export function createRuntimeLoop(deps: RuntimeLoopDeps) {
     aiChoiceTime = 0;
 
   const screenAwake = new ScreenAwake();
+  let lastAiGame: Game | null = null;
+  let lastAutoplay = deps.save.autoplay;
+  let lastBuildMode = deps.save.autoplayBuild.mode;
   function syncScreenAwake() {
     screenAwake.setActive(
       autoplayScreenAwake(
@@ -117,16 +121,29 @@ export function createRuntimeLoop(deps: RuntimeLoopDeps) {
   function simulate(dt: number, now: number) {
     const game = deps.game();
     const clickDestination = deps.clickDestination();
+    if (
+      strongAutoplayClient &&
+      (game !== lastAiGame ||
+        deps.save.autoplay !== lastAutoplay ||
+        deps.save.autoplayBuild.mode !== lastBuildMode)
+    ) {
+      strongAutoplayClient.reset();
+      lastAiGame = game;
+      lastAutoplay = deps.save.autoplay;
+      lastBuildMode = deps.save.autoplayBuild.mode;
+      nextAiMove = 0;
+      aiChoiceTime = 0;
+    }
     if (game) {
       if (deps.save.autoplay) {
         if (game.state === 'playing' && now >= nextAiMove) {
-          game.input = autoplayInput(game);
+          game.input = strongAutoplayClient?.input(game, deps.save) ?? autoplayInput(game);
           nextAiMove = now + autoplayMoveInterval(game);
         }
         if (game.state === 'upgrade') {
           aiChoiceTime += dt;
           if (aiChoiceTime >= 0.9) {
-            const choice = autoplayChoice(game);
+            const choice = strongAutoplayClient?.choice(game, deps.save) ?? autoplayChoice(game);
             if (choice) deps.handleAction(choice.reroll ? 'reroll' : 'choose', `${choice.index}`);
             aiChoiceTime = 0;
           }

@@ -94,9 +94,12 @@ function coverHouseAd(
   image: HTMLImageElement,
   onClose: () => void,
 ) {
-  const panel = host.closest<HTMLElement>('.result-panel');
+  const resultPanel = host.closest<HTMLElement>('.result-panel');
+  const panel = resultPanel ?? host.closest<HTMLElement>('.panel-shell');
   const root = host.closest<HTMLElement>('#modal-root');
-  const cancel = panel?.querySelector<HTMLButtonElement>('.result-actions .secondary-button');
+  const cancel = panel?.querySelector<HTMLButtonElement>(
+    resultPanel ? '.result-actions .secondary-button' : '.panel-actions [data-action="close"]',
+  );
   if (!panel || !root || !cancel) throw Error('ad-panel-unavailable');
   const layer = document.createElement('section');
   layer.className = 'house-ad-overlay';

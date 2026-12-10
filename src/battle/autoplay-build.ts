@@ -22,6 +22,11 @@ export const AUTOPLAY_BUILDS = [
     description: '偏重升重、伤害、攻速与暴击。',
   },
   { id: 'custom', name: '指定法宝', description: '按顺位培养最多六件指定法宝。' },
+  {
+    id: 'strong',
+    name: '超强',
+    description: '趋避险阵，高效拾铁，随灵根、路线与炼器阶数自主择法。',
+  },
 ] as const;
 export const AUTOPLAY_TARGET_SLOTS = 6;
 export type AutoplayBuildMode = (typeof AUTOPLAY_BUILDS)[number]['id'];
@@ -79,6 +84,7 @@ export function usesDefaultBuild(game: Game) {
   return (
     !build ||
     build.mode === 'default' ||
+    build.mode === 'strong' ||
     (build.mode === 'custom' && compatibleTargets(build, game).length === 0)
   );
 }
@@ -86,7 +92,7 @@ export function usesDefaultBuild(game: Game) {
 // 只给实际抽到的机缘排序；不修改候选、随机数、走位或战斗属性。
 export function buildChoiceScore(c: Choice, g: Game, original: number) {
   const build = g.save.autoplayBuild;
-  if (!build || build.mode === 'default') return original;
+  if (!build || build.mode === 'default' || build.mode === 'strong') return original;
   const targets =
     build.mode === 'native'
       ? [g.weapons[0]?.id].filter((id): id is NonNullable<typeof id> => !!id)

@@ -14,7 +14,7 @@ async function fixture(t: { after(fn: () => void): void }, maximum = 2) {
   t.after(() => store.close());
   await store.db
     .prepare('UPDATE ad_config SET campaigns = ? WHERE id = 1')
-    .bind(JSON.stringify([exampleAd]))
+    .bind(JSON.stringify([{ ...exampleAd, placements: [...HOUSE_AD_PLACEMENTS] }]))
     .run();
   env.AD_RECEIPT_LIMITER = {
     async limit({ key }) {
@@ -47,7 +47,7 @@ async function fixture(t: { after(fn: () => void): void }, maximum = 2) {
   return { store, env, keys, request, provider };
 }
 
-test('同一IP的自营/Google、四广告位、两端、验证及不同域名请求共用签发额度，超限仍200返回供给', async (t) => {
+test('同一IP的自营/Google、五广告位、两端、验证及不同域名请求共用签发额度，超限仍200返回供给', async (t) => {
   const { store, request, provider, keys } = await fixture(t);
   const first = await request('/api/reward-content/creative?placement=revive&device=desktop');
   assert.equal(first.status, 200);

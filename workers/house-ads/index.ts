@@ -19,6 +19,7 @@ import { validateCampaignImages } from './images.ts';
 import { recordAdLoadDiagnostic, adLoadDiagnostics } from './diagnostics.ts';
 import { loginSiteKey } from './turnstile.ts';
 import { adAccessKeyAction, adAccessKeyIdentity } from './access-key.ts';
+import { readAdPlatformSettings } from '../../src/ads/ad-platform-contract.ts';
 
 // 登录账号与密码校验值由D1维护，不写入公开仓库。
 export type HouseAdsWorkerEnv = HouseAdsEnv;
@@ -71,7 +72,7 @@ async function config(env: HouseAdsWorkerEnv): Promise<HouseAdConfig> {
   const value: unknown = {
     revision: row.revision,
     campaigns: JSON.parse(row.campaigns),
-    settings: JSON.parse(row.settings),
+    settings: readAdPlatformSettings(JSON.parse(row.settings)),
   };
   if (!validHouseAdConfig(value)) throw new Error('configuration-invalid');
   return value;
@@ -98,7 +99,7 @@ async function receiptFor(
     const key =
       'qinglan-house-ads:receipt:v1:' +
       Array.from(hash, (b) => b.toString(16).padStart(2, '0')).join('');
-    // 两种供给、四个位置、两端及验证请求共用额度，避免切换参数绕过。
+    // 两种供给、五个位置、两端及验证请求共用额度，避免切换参数绕过。
     if (!(await env.AD_RECEIPT_LIMITER.limit({ key })).success) return undefined;
     return await issueAdReceipt(
       env.DB,
@@ -177,7 +178,7 @@ export const createHouseAdsWorker = (
                 .filter((ad) => ad !== null)
                 .map((ad) => ad.imageUrl),
             ),
-          ];
+          ].slice(0, 4);
           return json({ images, ads }, 200, extra);
         } catch {
           return json({ error: 'unavailable' }, 503, extra);

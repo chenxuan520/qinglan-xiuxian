@@ -91,11 +91,11 @@ export function houseAdsOpenApi(origin: string) {
             },
           ],
           responses: {
-            '200': response('为四位置按本端权重预选创意及去重图片，Google/占位模式无创意', {
+            '200': response('为五位置按本端权重预选创意及最多4张去重图片，Google/占位模式无创意', {
               type: 'object',
               properties: {
                 images: { type: 'array', maxItems: 4, items: { type: 'string', format: 'uri' } },
-                ads: { type: 'object', description: '四个位置各自的公开创意或null，不含receipt' },
+                ads: { type: 'object', description: '五个位置各自的公开创意或null，不含receipt' },
               },
             }),
             ...errors,
@@ -528,11 +528,11 @@ print({"revision": config["revision"], "campaigns": len(config["campaigns"])})
 3. PUT /admin/config 提交完整revision、campaigns及需要更新的settings。它是整体替换，不是PATCH，遗漏的广告会被删除；settings省略则保留现值。成功返回新的完整配置，revision加1。
 4. GET读回核对结果。409表示别人先保存了，重新读取、比较并按原意合并，不能只换revision就重发旧正文。网络中断或503后先读回核对，不盲目重复写入。不要在不确定时以空数组覆盖。
 
-最多20条，正文上限96000字节。每条字段：id（1～64位字母、数字或连字符）、name（非空，最多40字符）、imageUrl、可选mobileImageUrl、targetUrl、desktopWeight、mobileWeight、enabled及placements。四个位置是revive（复活）、reward-root（自选灵根）、reward-supplies（物资）、lifespan（借寿）；至少选一个，不重复。
+最多20条，正文上限96000字节。每条字段：id（1～64位字母、数字或连字符）、name（非空，最多40字符）、imageUrl、可选mobileImageUrl、targetUrl、desktopWeight、mobileWeight、enabled及placements。五个位置是revive（复活）、reward-root（自选灵根）、reward-supplies（物资）、lifespan（借寿）、strong-ai（超强自动策略）；至少选一个，不重复。
 
 新编辑请同时写两端整数权重0～1000。某端0不投放，该端图片可以空；大于0必须写本端HTTPS图片。任一端大于0时共用HTTPS跳转必填；两端0三链接可空。非空链接总须合法HTTPS，无账号密码或首尾空白。旧weight保留读取兼容，只有完全缺少两端权重的旧格式允许缺手机图沿用电脑图；编辑旧广告时明确填入它原来实际使用的手机图。enabled仍是总开关。
 
-settings结构见OpenAPI；保留未要求更改的Google参数和provider。自营house、Google adsense、占位placeholder是全局来源选择；不要为了填写参数擅自启用Google，保存也不代表通过审核。
+settings结构见OpenAPI；保留未要求更改的Google参数和provider。旧四广告位配置读取时仅补strong-ai名称qinglan-strong-ai，原有投放位置不变；提交settings时须带完整五个名称，其他校验不变。自营house、Google adsense、占位placeholder是全局来源选择；不要为了填写参数擅自启用Google，保存也不代表通过审核。
 
 保存前自动检查所有非空图片，包括0权重端主动填写的图片；空的0权重端不检查。后台使用原生Image实际加载，失败或无法解析则不发保存请求。API同时检查可公开访问的HTTPS响应、image类型及非空正文，最多3次重定向、总8秒；拒绝本机/私网字面地址、非图片、空响应、错误状态与超时。服务器不提供完整图片解码保证；agent应先确认素材在目标浏览器能显示。400 invalid-image返回id和field，不回显图片URL，配置及revision保持原值，检查失败保留草稿可重试。
 
@@ -542,7 +542,7 @@ settings结构见OpenAPI；保留未要求更改的Google参数和provider。自
 
 GET /admin/stats?days=1|7|30，默认7。返回from/to/timezone/rows，按北京时间及请求日归集。每行含id/name/provider/archived及requests/shown/clicked/watched/claimed；零分母比率不应当作0%，Google点击与收入以官方报表为准。统计失败不能伪装零数据。
 
-GET /api/reward-content/preload?device=mobile|desktop，匿名按四广告位及当前端正权重分别抽取一条创意，返回ads及最多4张去重图片；不签发receipt、不计请求或曝光。首页空闲时预加载模块、配置和图片，自营类型与成功图片预备最多保留两分钟且一次消费；前台联网且非省流量时每分钟续备，完整观看后即补下一条，并发合并。切后台、断网或页面退出取消预热，返回前台或恢复联网重新准备；打开立即显示预备素材，后台GET /api/reward-content/creative携带campaign=id核验当前启用、位置、端权重并申请新凭条。失效或已改素材立即停止并回退，不继续观看或解锁；未核验成功不能完成。未预备或已过期走原即时抽取；不提前播放或启动观看时钟，省流量模式不预热。实际播放仍须有效观看满5秒后才能关闭，满5秒保留画面，主动关闭才回奖励页领取。
+GET /api/reward-content/preload?device=mobile|desktop，匿名按五广告位及当前端正权重分别抽取一条创意，返回ads及最多4张去重图片；不签发receipt、不计请求或曝光。首页空闲时预加载模块、配置和图片，自营类型与成功图片预备最多保留两分钟且一次消费；前台联网且非省流量时每分钟续备，完整观看后即补下一条，并发合并。切后台、断网或页面退出取消预热，返回前台或恢复联网重新准备；打开立即显示预备素材，后台GET /api/reward-content/creative携带campaign=id核验当前启用、位置、端权重并申请新凭条。失效或已改素材立即停止并回退，不继续观看或解锁；未核验成功不能完成。未预备或已过期走原即时抽取；不提前播放或启动观看时钟，省流量模式不预热。实际播放仍须有效观看满5秒后才能关闭，满5秒保留画面，主动关闭才回奖励页领取。
 
 GET /admin/diagnostics?days=1|7|30 复用管理登录，返回rows，按UTC日聚合加载故障，最多500行。字段为day/version/placement/device/browser/stage/code/status/count/elapsed_total/last_seen；stage为platform-module/settings/house-module/creative/image/sdk，code为timeout/network/http/invalid/unavailable/body-read/empty/html/json/schema/too-large/unexpected-response；status为实际收到的HTTP状态，未取得响应时为0。仅故障上报，不把无投放或玩家关闭视为故障；Via仅在UA声明Via时识别，否则记录实际可识别的浏览器族，不能据此排除Via。故障上报独立入口 POST https://xiuxian.011203.xyz/api/client-status，Origin白名单、512字节封闭字段校验、每IP单机房每分钟约30次的独立边缘频控，故障静默丢弃，不影响游戏；保留最近约30天。不会保存原始IP、完整UA、链接、异常原文、存档或任何账号凭据。此聚合只供诊断，不能单凭network类别断言被浏览器拦截。机器验证不要向正式入口造故障数据。
 

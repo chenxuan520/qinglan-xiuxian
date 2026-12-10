@@ -1,5 +1,5 @@
 import { STANDALONE } from '../core/build-mode.ts';
-// 激励广告供给层：复活、自选灵根、物资补给、借寿四个广告位共用一套 provider 接口。
+// 激励广告供给层：复活、自选灵根、物资补给、借寿、超强自动策略共用一套 provider 接口。
 // main.ts 只管界面（占位倒计时与领取按钮），provider 决定「什么时刻算看完」：
 // 占位 provider 走 5 秒倒计时（无 SDK 的默认行为），真实 SDK provider 以看完回调解锁。
 // 供给由广告平台按需选择；新增适配器同步平台协议和后台配置，任何 provider 不可用都回退占位。
@@ -9,7 +9,7 @@ import { AdLoadTrace } from './ad-load-diagnostics.ts';
 
 export { AD_DURATION_MS, AD_SECONDS } from './ad-rules.ts';
 // 接入次数限制时，按广告位区分单元与额度。
-export type AdPlacement = 'revive' | 'reward-root' | 'reward-supplies' | 'lifespan';
+export type AdPlacement = 'revive' | 'reward-root' | 'reward-supplies' | 'lifespan' | 'strong-ai';
 export const AD_PLACEHOLDER_HTML = '<div class="revive-ad">广告位招租</div>';
 
 export interface RewardAdCallbacks {

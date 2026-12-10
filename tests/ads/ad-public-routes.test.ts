@@ -48,9 +48,12 @@ test('统一公开地址返回真实配置、分端素材、凭条和幂等事�
     if (canonical === 'config') assert.deepEqual(body, { settings: defaultAdPlatformSettings() });
     else {
       assert.deepEqual(body.images, [origin + '/mobile.webp']);
-      assert.equal(Object.keys(body.ads).length, 4);
+      assert.equal(Object.keys(body.ads).length, 5);
+      assert.equal(body.ads['strong-ai'], null, '旧投放不自动扩到第五广告位');
       assert.ok(
-        Object.values(body.ads).every((ad: any) => ad.imageUrl === origin + '/mobile.webp'),
+        exampleAd.placements.every(
+          (placement) => body.ads[placement].imageUrl === origin + '/mobile.webp',
+        ),
       );
     }
   }

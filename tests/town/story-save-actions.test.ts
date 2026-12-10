@@ -563,6 +563,7 @@ for (const ended of ['epilogue', 'lifespan'] as const) {
     let written: unknown;
     const ctx = createContext({
       save: s.save,
+      strongAutoplayClient: null,
       saveLock: null,
       settlementRetryAt: 0,
       panel: '',

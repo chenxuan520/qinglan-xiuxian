@@ -104,6 +104,40 @@ curl --fail https://chenxuan520.github.io/qinglan-xiuxian/balance-report/diagnos
 
 法宝原始分片（`weapon-raw-INDEX`，含失败时已落盘的部分记录）保留14天；合并只读取本run产物，核对提交、源码/工具摘要、run编号、完整计划、十六片身份及全部原始样本，缺片、重复、混源与未完成片均失败。全部校验后按原单机文件分组与连续流程次序统一计算原统计，不平均各片摘要。完整或失败的五份公开报告仍上传原`weapon-daily-report`并沿原路径发布，90天保留期、每日北京时间12:00与手动入口、取消不发布及新任务取消旧任务的规则不变；普通推送不启动法宝日测。
 
+## 官网超强自动策略
+
+设置统一使用「自动策略」标签。默认路线、本命优先、保命稳进、极致进攻、指定法宝五项普通规则只改变自动选技；官网的 `strong` 同时接管走位与自主选技，观测和 Actor 前向推理在按需模块内执行。运行循环沿用 `autoplayMoveInterval()`：通常120ms，归墟引力、诛仙一剑及冲锋预警等高危状态60ms；选技等待0.9秒，只能消耗原有合法重悟次数，不改机缘概率、伤害或成长属性。加载未就绪、失败或推理异常时临时使用普通默认规则，不改写已保存的策略。
+
+`vite.config.ts` 定义 `__QINGLAN_STRONG_AI__ = !standalone && process.env.VITE_STRONG_AI === '1'`，由 `src/core/build-mode.ts` 导出 `STRONG_AI_ENABLED`，Node源码测试缺省为false。`build:cloudflare` 显式开启；普通构建与Pages默认关闭，单机模式强制关闭。这些关闭构建无超强选项、无权重请求或缓存探测，不因导入含 `strong` 的存档而开启。设置旁的说明卡只在启用构建显示，996局固定开局模拟实战对比不代表真人胜率或每局通关保证。
+
+`SAVE_SCHEMA = 52`，`SaveData.autoplayBuild.mode` 增加 `strong`；策略随同版本导出导入、续局及轮回保留。未解锁时选中超强仅为当前设置面板的预览，不改存档；完成本设备解锁且加载成功后，按 clone → writeSave → apply 保存并生效，保存失败可重试，关闭或切换后的迟到结果不得落档。设备资格单独存于 `qinglan-strong-ai-unlocked-v1`，不进入存档、不随导档转移，游戏内清档、轮回、普通／极限切换和清缓存均不删除；清理浏览器网站数据才会丢失。解锁成功后下载或策略保存失败不要求重复解锁；设备解锁不计入本世 `adUsage` 或道果扣分。
+
+固定权重 metadata 位于 `src/battle/strong-ai-weights.ts`：客户端地址 `/ai/weights-v1.bin`、独立 CacheStorage `qinglan-strong-ai-v1`。加载时校验401696字节、SHA-256、`QLAI` 文件头、版本1、两个Actor长度44386／56034和有限数值；命中缓存也须校验，损坏缓存不能用于推理。校验通过后缓存，失败保持普通规则并允许设置中重试。权重不进入游戏普通离线清单；「清除所有缓存资源」包括该独立权重缓存，保留设备解锁与人物存档。
+
+冻结输入为 `artifacts/ai-train/step1-movement-best.json` 和 `artifacts/ai-train/choice/step2-choice-best.json`。导出只读取输入，逐个验证原JSON权重是有限数、长度正确且与Float32回读完全相等，再裁去Critic；不先 `fround` 再比较。执行：
+
+```bash
+node --experimental-strip-types scripts/ai-train/export-game-weights.ts
+```
+
+输出仅位于忽略目录 `artifacts/ai-train/ai-weights-v1.bin`：`QLAI`＋小端u32版本1＋小端u32的44386／56034＋小端Float32，合计 **401696字节**，SHA-256为 **`bfe963be9d4e8a708f6df5249e6dd5379d0b79b0fe0af9821ea316688b7fc637`**。不把权重放进Git、`src`、`public` 或 `approved-binaries.json`，不改写冻结JSON。
+
+正式附件为 [ai-weights-v1.bin](https://github.com/chenxuan520/qinglan-xiuxian/releases/download/v0.0.1/ai-weights-v1.bin)，与宣传资源沿用既有Release托管，不创建游戏版本标签。仓库Actions变量 `QINGLAN_AI_WEIGHTS_URL` 已配置为该地址，`.github/workflows/cloudflare.yml` 将其传给同名环境变量；恢复脚本缺少地址时明确失败。未配置URL时，本地测试可用 `QINGLAN_AI_WEIGHTS_FILE` 指向已导出文件；已配置URL时以URL为准。`scripts/assets/restore-ai-weights.ts [outDir]` 默认恢复到 `artifacts/cloudflare/ai/weights-v1.bin`，使用curl及发布机代理，严格要求最终HTTP 200、长度和SHA一致，再原子替换；失败保留已有目标文件并使发布失败。`deploy:cloudflare` 先完成开启超强的构建和体积门禁，再依次恢复宣传视频、权重，最后上传Wrangler。
+
+按用户要求，新广告位首次部署沿用现有有效投放。`deploy:house-ads` 使用既有Actions `CLOUDFLARE_API_TOKEN`，先部署支持第五位的Worker，再执行 `0006_strong_ai_placement.sql`。该语句仅在D1仍为旧四位设置时给已启用且至少一端权重大于零的创意追加 `strong-ai`，保持素材、链接、双端权重、供给与原投放位置，补新位默认名并递增revision。部署日志先列旧配置、后列读回结果；重复发布不重复添加，也不重开管理员随后取消的位置。空投放和已有五位的自定义配置不覆盖；迁移失败使发布任务失败，需检查实际Cloudflare错误与D1权限后重试，不能把Worker上传成功视为已完成投放。
+
+本机验证使用独立输出目录，不能默认构建并清空正在服务的 `dist`：
+
+```bash
+VITE_STRONG_AI=1 npm run build -- --base / --outDir artifacts/strong-ai-preview --emptyOutDir
+node --experimental-strip-types scripts/build/size-check.ts --dir artifacts/strong-ai-preview
+QINGLAN_AI_WEIGHTS_FILE=artifacts/ai-train/ai-weights-v1.bin node --experimental-strip-types scripts/assets/restore-ai-weights.ts artifacts/strong-ai-preview
+```
+
+随后按[本机5173安全更新](rules/release.md#本机-5173-安全更新)追加资源、固定离线清单及其他公共文件；在原子替换入口前，用恢复脚本将已校验权重原子写入 `dist/ai/weights-v1.bin`。不重启服务、不刷新用户页面、保留旧hash资源。
+
+导出与恢复测试用合成输入覆盖无损转换、坏长度、非有限数、HTTP失败、SHA不符及原子写入失败，可由仓库测试运行。原始训练一致性测试需要本地未提交的 `scripts/ai-train/model.ts`、`observation.ts`、`choice/model.ts`、`choice/obs.ts` 及上述私有checkpoint，须在具备这些输入的本机运行；纯净CI不具备这项复现条件，不能将缺输入时的跳过当作一致性通过。比较真实场景观测、原始Actor logits误差小于1e-6及最终决策一致性，不运行训练或用长平衡矩阵替代此测试。
+
 ## 性能门禁与渲染实测
 
 性能回归防护分两层，源码在 `scripts/perf/perf-sim.ts`、`scripts/build/size-check.ts` 与 `scripts/perf/perf-render.ts`，产物均写入已忽略的 `artifacts/` 不提交仓库。
@@ -252,7 +286,7 @@ npx wrangler deploy --config workers/leaderboard/wrangler.jsonc --keep-vars
 
 首页右上角音量旁的齿轮打开设置，不占用修行菜单；自动历练复用原存档状态与操作，手机首页（窄屏或触屏，含横屏）隐藏快捷开关，电脑首页保留。设置内切换后更新同一面板，保留滚动、展开状态和焦点；手机自动全屏只在明确入场操作的点击调用栈内请求，不从资源加载回调或切回 App 的事件中重试，默认不锁屏幕方向，手机可在设置中明确选择竖屏或横屏，支持时在全屏后锁定；窄屏只调整首页控制区排布，沿用按钮尺寸，不影响战斗栏。`src/ui/settings-ui.ts` 渲染独立设置面板，声音控制复用现有音频实例、存档字段与 `data-volume` 事件；离线资源小节每次打开面板默认折叠，音量调整和缓存进度刷新保留当前展开状态。`src/services/offline.ts` 管理设置面板的缓存操作；只有点击「缓存所有离线资源」才注册 `public/offline-worker.js` 并获取全部资源。完成过缓存的浏览器重新打开时只检查既有缓存，不自动缓存新版本。缓存与 `qinglan-immortal-v1` 存档独立，清除缓存不读写存档。
 
-「清除所有缓存资源」始终显示在离线资源小节；检查、缓存或清除过程中暂不可点击。清除只删除 `qinglan-offline:<当前作用域路径>:` 前缀的资源缓存，即使 Service Worker 已注销，也能清理残留完整缓存和未完成缓存，不删除其他作用域或网站数据。操作锁覆盖整个清除过程；状态检查按请求序号丢弃迟到响应，避免关闭重开面板、声音切换或并行检查把旧状态写回。其他页面重新完成缓存后，状态检查会撤掉旧清除提示。
+「清除所有缓存资源」始终显示在离线资源小节；检查、缓存或清除过程中暂不可点击。清除删除 `qinglan-offline:<当前作用域路径>:` 前缀的资源缓存及独立的 `qinglan-strong-ai-` 权重缓存，保留人物存档和本设备超强策略解锁。即使 Service Worker 已注销，也能清理残留完整缓存和未完成缓存，不删除其他作用域或网站数据。操作锁覆盖整个清除过程；状态检查按请求序号丢弃迟到响应，避免关闭重开面板、声音切换或并行检查把旧状态写回。其他页面重新完成缓存后，状态检查会撤掉旧清除提示。
 
 Vite 的 `scripts/build/offline-build.ts` 为每次生产构建生成 `offline-manifest.json` 与带构建号的固定清单；收录整个构建输出，包括后台计时 Worker、指南与留影懒加载代码、音乐和未访问关卡素材。远程公共字体不纳入清单，离线使用系统字体。`public/` 中以点开头的本机文件或目录（如 `.DS_Store`、`.opencode/`）会从构建输出删除，不进入部署目录、离线清单与体积统计。清单包含文件长度与 SHA-256，缓存逐项校验，全部成功后才写完成标记。网络、空间不足、取消或部署中途资源变化均不能标为完整。保持根路径与 GitHub Pages 子路径的独立作用域。
 
@@ -291,7 +325,7 @@ npm run deploy:cloudflare
 
 帮助短片由随指南按需载入的 `guide-film.ts` 自定义元素承接，不打开新标签。未展开时 `<video>` 无 `src` 且 `preload="none"`，点击才设置官网地址并播放；原生控件支持暂停、拖动和全屏。收起及元素卸载都暂停、移除地址并释放媒体，覆盖关闭帮助、切分类和重绘；播放失败只在播放器旁提供重试。单机版不注册或显示此联网入口。
 
-宣传视频独立托管于官网 `/media/qinglan-promo-30s.mp4`，不属于游戏运行素材，不纳入离线清单、单机包或 Git。`deploy:cloudflare` 先完成原有游戏构建及 20 MB 体积门禁，再执行 `scripts/assets/restore-promo-video.ts`，从固定的 [Cloudflare 预览副本](https://075ca3ea.qinglan-xiuxian.pages.dev/qinglan-promo-30s.mp4) 下载 6,137,116 字节的视频，核对 HTTP 状态、大小与脚本内固定 SHA-256 后，原子写入发布目录的 `media/`。下载或校验失败会中止部署，保留已有目标文件；以后沿用部署命令即可恢复视频，不会被重新构建遗漏。预览副本只供发布机恢复，玩家使用官网链接；视频保存在固定预览与生产部署两处，不通过 Git 二进制提交或 GitHub Release 保存。发布机需有 `curl`，下载沿用其 HTTPS 代理设置；可用 `node --experimental-strip-types scripts/assets/restore-promo-video.ts <发布目录>` 单独执行恢复，默认目录为 `artifacts/cloudflare`。游戏体积预算及构建命令保持不变。
+宣传视频独立托管于官网 `/media/qinglan-promo-30s.mp4`，不属于游戏运行素材，不纳入离线清单、单机包或 Git。`deploy:cloudflare` 先完成开启超强策略的游戏构建及 20 MB 体积门禁，再执行 `scripts/assets/restore-promo-video.ts`，从固定的 [Cloudflare 预览副本](https://075ca3ea.qinglan-xiuxian.pages.dev/qinglan-promo-30s.mp4) 下载 6,137,116 字节的视频，核对 HTTP 状态、大小与脚本内固定 SHA-256 后，原子写入发布目录的 `media/`。下载或校验失败会中止部署，保留已有目标文件；视频恢复后继续恢复超强策略权重，再上传发布目录。预览副本只供发布机恢复，玩家使用官网链接；视频保存在固定预览与生产部署两处，不通过 Git 二进制提交或 GitHub Release 保存。发布机需有 `curl`，下载沿用其 HTTPS 代理设置；可用 `node --experimental-strip-types scripts/assets/restore-promo-video.ts <发布目录>` 单独执行恢复，默认目录为 `artifacts/cloudflare`。视频和权重均在构建及体积检查之后恢复。
 
 不同网址的浏览器存档独立。迁移时先在原网址的设置中导出存档，再到新网址的设置中导入。
 
@@ -305,16 +339,16 @@ Google AdSense 已停用，仓库不再提供 `ads.txt`：根域验证 Worker `q
 Agent优先使用账号持有者在已登录后台「账号设置」生成的Access Key，以Authorization: Bearer直接调用配置读写与指标/诊断查询，不需要Cookie或Turnstile；Cookie会话仍可用。密钥仅一次显示、不入storage或日志，D1只存SHA-256，轮换/撤销/改密立即失效，currentId与账号version保护阻止旧会话或旧页面覆盖，慢图片校验后的写入也再次核验密钥。Key不能管理Key或修改密码。公开JSON管理API：公开[调用说明](https://xiuxian.011203.xyz/ads/api.md)和[OpenAPI 3.1](https://xiuxian.011203.xyz/ads/openapi.json)由广告Worker提供，登录页head中的`ai-agent-instructions`及`service-desc`/`service-doc`负责发现，正文不显示agent提示。说明只含静态接口契约，不读取账号或投放数据。浏览器仍用账号密码与有效人机验证结果取得8小时Cookie；agent使用Key即可读取、按revision整体替换配置、查询1/7/30天指标。Cookie写须本站Origin，机器Bearer可省Origin但存在时仍核验，均须JSON；409先重读合并。示例只读且退出会话，验证投放带`verification=1`，不伪造指标；不得打印密码或Cookie。
 
 后台将「当前投放方式」与「Google AdSense 设置」分为独立区域；上方选择整个游戏使用的广告来源，下面的 Google 参数可先填写用于审核验证，保存参数不等于启用 Google 或通过审核。
-后台支持最多20条自营广告，每条包含名称、电脑/手机图片链接、共用HTTPS点击跳转链接、启用总开关、两端各自0～1000的整数权重及四个既有投放位置。同一广告位中，两端分别在本端权重大于0且已启用的广告中按权重比例抽取；某端0即不投放该端，两端0则都不投放。某端权重大于0时必须填写本端HTTPS图片；任一端大于0时共用跳转链接也必填，两端0时链接可留空，非空链接始终须合法HTTPS。不接受HTML、脚本或奖励参数。
+后台支持最多20条自营广告，每条包含名称、电脑/手机图片链接、共用HTTPS点击跳转链接、启用总开关、两端各自0～1000的整数权重及五个投放位置（复活、自选灵根、物资补给、借寿、超强自动策略）。同一广告位中，两端分别在本端权重大于0且已启用的广告中按权重比例抽取；某端0即不投放该端，两端0则都不投放。某端权重大于0时必须填写本端HTTPS图片；任一端大于0时共用跳转链接也必填，两端0时链接可留空，非空链接始终须合法HTTPS。不接受HTML、脚本或奖励参数。
 旧配置未提供双端权重时，两端沿用原weight，缺省为1；旧手机图未填时仍按原电脑图处理。后台载入旧广告时将原实际手机图片显式预填，保存后使用完整双端配置；新格式正手机权重不能省略手机图片。Google设置和每条广告均通过原生details标题栏与箭头展开/收起，Google非当前供给时默认收起；折叠只影响显示，不丢字段、不改变投放；隐藏字段校验失败会自动展开定位。保存前浏览器并发加载所有非空图片（总8秒），失败或无法解析阻止PUT；服务端保存还检查公开HTTPS响应、image类型、非空正文及最多3次重定向（总8秒），400 invalid-image定位id/field且不写配置，不承诺完整服务端图像解码；0端空图片跳过，填了就须有效，失败保留草稿可重试。电脑和手机可分别预览；填写后点击「保存投放」，启用、修改、停用和移除均须保存才生效。无投放时列表为空，不内置示例广告。多窗口保存使用D1 revision条件更新；旧版本返回冲突并保留编辑内容，失败不报成功。图片仍由所填地址托管，不上传游戏仓库。
 
-`GET /api/reward-content/creative?placement=revive|reward-root|reward-supplies|lifespan&device=desktop|mobile` 仅在自营模式下按对应端权重返回该位置一条已启用广告的名称、图片及跳转链接，并附匿名统计凭条，或 `{ "ad": null }`。客户端在每次打开时固定手机/电脑渠道，用于本次请求与图片选择；手机横屏、电脑缩窄窗口或观看中转屏不会切到另一渠道。手机/平板按UA、移动Client Hint和触屏信号判定，桌面按电脑渠道；旧客户端未传device时服务端以UA/Client Hint识别，非法device返回400。公开imageUrl规范为本次选中渠道的有效图片，兼容原客户端。首页空闲时可预热配置、模块和图片，省流量模式跳过；明确打开面板后才播放和申请凭条，不发送存档、管理身份或登录凭据，配置接口禁用缓存。电脑和手机均以覆盖整个游戏视口的广告层展示图片，按原宽高比完整显示、不裁边；图片占主要区域，倒计时和关闭按钮在底部。有效观看未满5秒时关闭禁用，满5秒后画面仍保留，点击关闭才返回原奖励页领取；Esc/P遵守同一时限。加载失败或外部切换仍清理覆盖层并恢复原面板。图片加载成功、页面前台有焦点且至少半张图在视口内时才累计 5 秒观看；切后台、另开推广页或滚出图片暂停累计。点击图片仅另开推广页，完成观看后仍须回游戏主动领取；关闭、切换或导入后旧响应失效。加载或图片失败、无投放、断网沿用原 5 秒占位，不阻断游戏。自选灵根、物资、复活与借寿保留原奖励、限次和极限模式限制，领取均先写入存档再应用，写入失败可原位重试。
+`GET /api/reward-content/creative?placement=revive|reward-root|reward-supplies|lifespan|strong-ai&device=desktop|mobile` 仅在自营模式下按对应端权重返回该位置一条已启用广告的名称、图片及跳转链接，并附匿名统计凭条，或 `{ "ad": null }`。客户端在每次打开时固定手机/电脑渠道，用于本次请求与图片选择；手机横屏、电脑缩窄窗口或观看中转屏不会切到另一渠道。手机/平板按UA、移动Client Hint和触屏信号判定，桌面按电脑渠道；旧客户端未传device时服务端以UA/Client Hint识别，非法device返回400。公开imageUrl规范为本次选中渠道的有效图片，兼容原客户端。首页空闲时可预热配置、模块和图片，省流量模式跳过；明确打开面板后才播放和申请凭条，不发送存档、管理身份或登录凭据，配置接口禁用缓存。电脑和手机均以覆盖整个游戏视口的广告层展示图片，按原宽高比完整显示、不裁边；图片占主要区域，倒计时和关闭按钮在底部。有效观看未满5秒时关闭禁用，满5秒后画面仍保留，点击关闭才返回原奖励页领取；Esc/P遵守同一时限。加载失败或外部切换仍清理覆盖层并恢复原面板。图片加载成功、页面前台有焦点且至少半张图在视口内时才累计 5 秒观看；切后台、另开推广页或滚出图片暂停累计。点击图片仅另开推广页，完成观看后仍须回游戏主动领取；关闭、切换或导入后旧响应失效。加载或图片失败、无投放、断网沿用原 5 秒占位，不阻断游戏。自选灵根、物资、复活与借寿保留原奖励、限次和极限模式限制，领取均先写入存档再应用，写入失败可原位重试。`strong-ai` 在设置中完成观看后保存本设备解锁，随后加载策略；只在解锁实际保存成功后记录领取，后续加载失败不撤销解锁。
 
-管理后台统一配置当前供给（自营图片 / Google AdSense / 占位）、Google 发布商 ID、测试模式及四个广告位名称；与投放列表一起保存，版本冲突时不覆盖。`GET /api/reward-content/config?placement=…` 可在首页空闲时预读自营供给，一次打开使用同一配置快照；实际创意仍重新核验。默认保留自营模式，迁移只把原发布商 ID 和广告位名称转入 D1，不启用 Google；自营及占位不加载 Google SDK。修改供给或名称后下一次打开生效；同一页面的 Google SDK 已加载后若修改发布商 ID 或测试模式，须重新打开游戏，旧页面安全回退占位。`src/core/setting.ts` 只保留服务地址。单机版编译时清空平台和自营端点、不载入投放模块或发出请求，保留本地占位规则；离线缓存不保存外部广告图片。
+管理后台统一配置当前供给（自营图片 / Google AdSense / 占位）、Google 发布商 ID、测试模式及五个广告位名称；与投放列表一起保存，版本冲突时不覆盖。`GET /api/reward-content/config?placement=…` 可在首页空闲时预读自营供给，一次打开使用同一配置快照；实际创意仍重新核验。默认保留自营模式，迁移只把原发布商 ID 和广告位名称转入 D1，不启用 Google；`readAdPlatformSettings` 读取旧四位配置时仅为缺少的 `strong-ai` 补默认名 `qinglan-strong-ai`，保留原四位名称、供给与自营投放范围，旧投放不会自动勾选新位，完整写入仍须校验五位及所有原字段。自营及占位不加载 Google SDK。修改供给或名称后下一次打开生效；同一页面的 Google SDK 已加载后若修改发布商 ID 或测试模式，须重新打开游戏，旧页面安全回退占位。`src/core/setting.ts` 只保留服务地址。单机版编译时清空平台和自营端点、不载入投放模块或发出请求，保留本地占位规则；离线缓存不保存外部广告图片。
 
 统计仅在已登录管理后台展示，可查看北京时间今天、近 7 天和近 30 天的各广告请求、展示、点击、看完、成功领取，以及点击率和完播率；删除广告仍保留已有统计，尚无数据的投放显示零。Google 点击和收入无法由 H5 SDK 可靠获得，点击与点击率显示「—」，收入以官方报表为准。统计查询失败保留旧数据显示失败状态，不能伪装为零。
 
-凭条签发在写D1前使用Cloudflare原生`AD_RECEIPT_LIMITER`（`ratelimits`，命名空间`1825766703`，60次/60秒）：只取边缘`CF-Connecting-IP`的SHA-256作为服务前缀key，自营`/api/reward-content/creative`与Google`/api/reward-content/config`、四位、两端和`verification=1`共用额度，不记录原始IP，也不为限流额外写D1。超限、绑定/可信地址缺失或频控异常时仍200返回广告/设置，只不签发统计凭条；已签发凭条继续有效，观看与领奖不依赖凭条。此为按Cloudflare机房独立、近似同步的轻量限流，共享出口IP可能少记，不能阻止分布式刷量或充当全球配额/结算依据；配置读取与既有事件接口仍按原链路处理。
+凭条签发在写D1前使用Cloudflare原生`AD_RECEIPT_LIMITER`（`ratelimits`，命名空间`1825766703`，60次/60秒）：只取边缘`CF-Connecting-IP`的SHA-256作为服务前缀key，自营`/api/reward-content/creative`与Google`/api/reward-content/config`、五位、两端和`verification=1`共用额度，不记录原始IP，也不为限流额外写D1。超限、绑定/可信地址缺失或频控异常时仍200返回广告/设置，只不签发统计凭条；已签发凭条继续有效，观看与领奖不依赖凭条。此为按Cloudflare机房独立、近似同步的轻量限流，共享出口IP可能少记，不能阻止分布式刷量或充当全球配额/结算依据；配置读取与既有事件接口仍按原链路处理。
 
 真实广告响应由服务端发放 24 小时有效的随机凭条，固定广告、供给、位置、请求日期和来源；`POST /api/reward-content/event` 只接收凭条和累计事件位，同一打开的同类事件最多记录一次，重复和乱序上报均不重复计数。图片成功显示才记展示，前台有效观看完成才记看完，奖励实际保存成功后才记领取；点击不发奖。统计不上传存档、玩家身份或管理 Cookie，失败不阻断游戏。D1 触发器在凭条置位时原子汇总，过期凭条清理后保留日汇总。仅配置的官网、Pages 和管理来源记录；本机预览默认不计入。上线验证在请求设置和广告时附 `verification=1`，事件仍走真实接口但不进入运营汇总。浏览器上报可能被拦截，公开接口也不是防作弊系统，指标只供投放参考、不能作结算依据。
 
@@ -385,7 +419,7 @@ guide.ts保留浏览器门面，正文渲染移入无DOM的guide-content.ts；�
 
 玄铁货商由 `iron-market-data.ts / iron-market.ts / iron-market-ui.ts` 管理，`mortal.ironMarket` 仅保存 `period / bought`；期次从十五岁起按总年岁每十年计算，价格由本世药方种子与期次确定，初期30/12，之后买25～35、卖10～14。每期买入上限100，单次10枚起九五折、50枚起九折，卖出不返额度；跨期旧按钮拒绝，交易不消耗年岁。主路由使用clone→writeSave→apply，局部更新交易区，保留聊天；灵石不足按钮携带实际总价继续进入原广告补给，额度等硬条件仍禁用。损坏可选额度在正常读档中清理，严格导入拒绝损坏字段，刷新/导入导出不得重置有效额度。
 
-补天丹仅提升资质，保留本命与炼器；新五行以本命属性为首、再保留原灵根，不足才随机补齐。自动选技优选法宝为青霄剑、九霄雷符、游龙尺、离火珠、白骨髅、七宝玲珑塔、神农鼎、玄天伞、摄魂镰、裂魂镜、追魂钉、化血盏，基分15；其余法宝（含青莲灯）基分10，首次领悟与已有升重共用此分档。本命、指定目标、配套功法、危急恢复及觉醒仍遵守原规则，不改变候选出现概率。藏器阁金框只用于已收藏且永久炼器十阶的法宝，局内六重不触发金框。
+补天丹仅提升资质，保留本命与炼器；新五行以本命属性为首、再保留原灵根，不足才随机补齐。普通规则的自动选技优选法宝为青霄剑、九霄雷符、游龙尺、离火珠、白骨髅、七宝玲珑塔、神农鼎、玄天伞、摄魂镰、裂魂镜、追魂钉、化血盏，基分15；其余法宝（含青莲灯）基分10，首次领悟与已有升重共用此分档。本命、指定目标、配套功法、危急恢复及觉醒仍遵守原规则，不改变候选出现概率。藏器阁金框只用于已收藏且永久炼器十阶的法宝，局内六重不触发金框。
 
 修士对话复用 `/chat`，原三种摊主与 `market-visitor-0` 至 `market-visitor-11` 的封闭身份附带仅含 `visit / realmIndex` 的 `marketVisit`；Worker 校验后与客户端用同一函数派生姓名、境界及称谓，渡劫按大乘比较。对话只上传原有必要人口片段、玩家境界与对话，不提交库存、完整存档或任意模型参数。AI 不执行交易；取消弹窗中止请求，服务不可用时本地按话题回应。更新该协议时先部署 Worker，再发布前端。
 
@@ -549,11 +583,11 @@ node --experimental-strip-types scripts/build/standalone-check.ts artifacts/stan
 
 ## 激励广告位（provider 架构与 AdSense 接入指引）
 
-四处广告位共用同一套 provider 接口（`src/ads/ads.ts`）：复活（`showReviveAd`）、自选灵根与物资补给（`showRewardAd`）、借寿（`showLifespanAd`）。main.ts 只管界面与奖励判定；「算看完的时刻」由当前 provider 决定，任何 provider 不可用（未配置、SDK 加载失败、无库存、玩家中途关闭）都自动回退 5 秒占位倒计时，线上任何状态都能玩。
+五处广告位共用同一套 provider 接口（`src/ads/ads.ts`）：复活（`showReviveAd`）、自选灵根与物资补给（`showRewardAd`）、借寿（`showLifespanAd`）、超强自动策略（`strong-ai`，由设置面板调用 `watchAdPlacement`）。main.ts与设置控制器负责界面及奖励判定；「算看完的时刻」由当前 provider 决定，任何 provider 不可用（未配置、SDK 加载失败、无库存、玩家中途关闭）都自动回退 5 秒占位倒计时，线上任何状态都能玩。超强奖励只保存本设备永久解锁，不发人物资源、不计本世外缘次数；普通与极限共用该设备资格，原四位的极限限制保持。
 
 - **provider 接口**：`RewardAdProvider` 的 `prepare({ placement, signal })` 与 `play()` 仍共用完成和失败回调。`ads-platform-source.ts` 按需加载平台模块，`ads-platform.ts` 读取后台供给快照并选择自营或 Google；取消后的迟到配置和 SDK 回调无效。新增平台需实现接口并同步平台协议、后台选项与校验。
 - **占位 provider**：无投放、配置或网络失败时沿用 5 秒占位倒计时，奖励规则不变。
-- **AdSense provider（`src/ads/ads-adsense.ts`）**：按后台发布商 ID 注入官方 H5 SDK，测试模式通过 `data-adbreak-test` 设置，四个 placement name 使用后台值。默认名称为 `qinglan-revive` / `qinglan-reward-root` / `qinglan-reward-supplies` / `qinglan-lifespan`。SDK `beforeAd` 后接管观看时钟，仅 `adViewed` 算看完；无库存、脚本被拦截和未完成观看均回退占位。真实 Google 投放需本人先完成官方站点审核及 H5 游戏广告资格确认；本地受控 SDK 测试不能作为真实库存或审核通过证据。
+- **AdSense provider（`src/ads/ads-adsense.ts`）**：按后台发布商 ID 注入官方 H5 SDK，测试模式通过 `data-adbreak-test` 设置，五个 placement name 使用后台值。默认名称为 `qinglan-revive` / `qinglan-reward-root` / `qinglan-reward-supplies` / `qinglan-lifespan` / `qinglan-strong-ai`。SDK `beforeAd` 后接管观看时钟，仅 `adViewed` 算看完；无库存、脚本被拦截和未完成观看均回退占位。真实 Google 投放需本人先完成官方站点审核及 H5 游戏广告资格确认；本地受控 SDK 测试不能作为真实库存或审核通过证据。
 - **奖励发放**：仍在游戏原有领取点执行（复活、灵根洗练、`adSupplies(save.unlocked)`、借寿），SDK 不改游戏数值；统计领取回调只在原保存及应用完成后执行。物资补给不按现实日期限次；`ad-reward-limits.ts` 统一判断供奉与所有资源不足入口的冷却。领取按当前大境界确定 10/25/50/100/200/500/1000 年（大乘及真仙沿用 1000），成功写档才应用 `suppliesReadyAt = age + cooldown`，突破不重算。结构版本 35 新增 `suppliesReadyAt`，缺失默认 0，非法值拒绝读取/导入，同版导出往返保留到期年岁。借寿每世最多三次，沿用 `adUsage.lifespan`，旧计数不清零，取消、加载失败或拒写不消耗；新世由 freshSave 重置两项。无界面辅助策略同样遵守冷却与三次借寿，冷却停止记 `supplies-cooldown`，借寿用尽按 `expired` 结算；不改变裸开荒样本和验收阈值。
   `src/ui/common-ui.ts` 收纳首页、洞府与战斗共用的纯展示片段，只按参数渲染 HTML，不读写全局游戏状态。新增同类片段时优先放这里，保持 `main.ts` 只做状态衔接与事件路由。
 

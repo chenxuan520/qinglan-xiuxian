@@ -205,6 +205,9 @@ import { freshTownPopulation, type TownResident } from './town/town-population.t
 import { closeNpcChat, mountNpcChat, mountTeaStory, NPC_AI_BASE } from './town/npc-chat-source.ts';
 import { openOfflinePanel, offlineAction, initOffline } from './services/offline.ts';
 import { settingsContent, settingsSoundNote, autoplayBuildContent } from './ui/settings-ui.ts';
+import { strongAutoplayClient } from './battle/strong-autoplay-client.ts';
+import { StrongAutoplaySettings } from './ui/strong-autoplay-settings.ts';
+import { bindStrongAutoplayHelp } from './ui/strong-autoplay-help.ts';
 import { townVisit } from './town/town-history.ts';
 import { chooseSmithStory } from './town/town-story.ts';
 import {
@@ -547,13 +550,38 @@ function persist() {
     return false;
   }
 }
+const strongAutoplaySettings = strongAutoplayClient
+  ? new StrongAutoplaySettings({
+      save,
+      client: strongAutoplayClient,
+      active: () => panel === 'settings' && !game && !saveLock,
+      host: () => modal.querySelector<HTMLElement>('#settings-autoplay-build'),
+      writeSave: (next) => writeSave(next, pendingRun),
+      refresh: refreshAutoplaySettings,
+      closeHelp: () => {
+        closeStrongHelp?.();
+        closeStrongHelp = undefined;
+      },
+    })
+  : null;
+let closeStrongHelp: (() => void) | undefined;
+function mountStrongAutoplaySettings() {
+  closeStrongHelp?.();
+  closeStrongHelp = undefined;
+  if (!strongAutoplaySettings || panel !== 'settings') return;
+  if (strongAutoplaySettings.mounted()) return;
+  const host = modal.querySelector<HTMLElement>('#settings-autoplay-build');
+  if (host) closeStrongHelp = bindStrongAutoplayHelp(host);
+}
 function refreshAutoplaySettings(focusId?: string) {
   if (panel !== 'settings') return;
   const host = modal.querySelector<HTMLElement>('#settings-autoplay-build');
   if (!host) return;
   const section = modal.querySelector<HTMLElement>('.panel');
   const scroll = section?.scrollTop ?? 0;
-  host.innerHTML = autoplayBuildContent(save);
+  closeStrongHelp?.();
+  host.innerHTML = autoplayBuildContent(save, strongAutoplaySettings?.view);
+  mountStrongAutoplaySettings();
   if (section) section.scrollTop = scroll;
   if (focusId) modal.querySelector<HTMLElement>(`#${focusId}`)?.focus({ preventScroll: true });
 }
@@ -1119,6 +1147,7 @@ function tickMortal(now: number) {
 }
 
 function showPanel(name: string) {
+  if (name === 'settings') strongAutoplaySettings?.close();
   return sceneFlow.showPanel(shellBindings(), name);
 }
 function rememberPanel(): PanelLocation {
@@ -1128,6 +1157,11 @@ function restorePanel(location: PanelLocation) {
   return sceneFlow.restorePanel(shellBindings(), location);
 }
 function panelFrame(title: string, subtitle: string, body: string, wide = false) {
+  if (panel !== 'settings') {
+    strongAutoplaySettings?.close();
+    closeStrongHelp?.();
+    closeStrongHelp = undefined;
+  }
   if (panel) hideLetterReminder();
   if (panel !== 'leaderboard') {
     rankingPanel?.destroy();
@@ -1177,6 +1211,7 @@ function renderPanel() {
     return;
   }
   sceneFlow.renderPanel(shellBindings());
+  mountStrongAutoplaySettings();
   if (panel === 'settings' && rankingEnabled() && save.factsTampered && !rankingTestCheck) {
     const epoch = rankingEpoch;
     void getRankingTestAccess().then(() => {
@@ -2126,7 +2161,8 @@ function shellBindings(): ActionShell {
     get rootPickerView() { return rootPickerView; },
     get sceneLoading() { return sceneLoading; },
     set sceneLoading(next) { sceneLoading = next; },
-    get settingsContent() { return (save: SaveData) => settingsContent(save, damageNumbers.enabled, leaderboardAvailable() ? leaderboardSettings(rankingPreference.enabled, rankingBlocked()) : ''); },
+    get settingsContent() { return (save: SaveData) => settingsContent(save, damageNumbers.enabled, leaderboardAvailable() ? leaderboardSettings(rankingPreference.enabled, rankingBlocked()) : '', strongAutoplaySettings?.view); },
+    get strongAutoplaySettings() { return strongAutoplaySettings; },
     get refreshAutoplaySettings() { return refreshAutoplaySettings; },
     get settlementModal() { return settlementModal; },
     get showAuction() { return showAuction; },
