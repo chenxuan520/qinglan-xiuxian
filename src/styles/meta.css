@@ -216,14 +216,36 @@
   flex: 1;
 }
 .settings-build-help {
+  display: grid;
+  place-items: center;
   min-width: 44px;
   min-height: 44px;
   height: 44px;
-  padding: 10px;
-  border: 1px solid #a9baa150;
-  background: #0d302b;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #aabdac;
+}
+.settings-build-help span {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  font: 12px/1 system-ui;
+}
+.settings-build-help:hover,
+.settings-build-help:focus-visible,
+.settings-build-help[aria-expanded='true'] {
   color: #e2dbb8;
-  font: inherit;
+}
+.settings-build-help:focus-visible {
+  outline: none;
+}
+.settings-build-help:focus-visible span {
+  outline: 2px solid #e8d294;
+  outline-offset: 3px;
 }
 .strong-ai-help {
   position: fixed;

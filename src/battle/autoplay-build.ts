@@ -24,7 +24,7 @@ export const AUTOPLAY_BUILDS = [
   { id: 'custom', name: '指定法宝', description: '按顺位培养最多六件指定法宝。' },
   {
     id: 'strong',
-    name: '超强',
+    name: '超强策略',
     description: '趋避险阵，高效拾铁，随灵根、路线与炼器阶数自主择法。',
   },
 ] as const;

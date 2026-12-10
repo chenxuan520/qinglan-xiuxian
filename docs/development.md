@@ -108,7 +108,7 @@ curl --fail https://chenxuan520.github.io/qinglan-xiuxian/balance-report/diagnos
 
 设置统一使用「自动策略」标签。默认路线、本命优先、保命稳进、极致进攻、指定法宝五项普通规则只改变自动选技；官网的 `strong` 同时接管走位与自主选技，观测和 Actor 前向推理在按需模块内执行。运行循环沿用 `autoplayMoveInterval()`：通常120ms，归墟引力、诛仙一剑及冲锋预警等高危状态60ms；选技等待0.9秒，只能消耗原有合法重悟次数，不改机缘概率、伤害或成长属性。加载未就绪、失败或推理异常时临时使用普通默认规则，不改写已保存的策略。
 
-`vite.config.ts` 定义 `__QINGLAN_STRONG_AI__ = !standalone && process.env.VITE_STRONG_AI === '1'`，由 `src/core/build-mode.ts` 导出 `STRONG_AI_ENABLED`，Node源码测试缺省为false。`build:cloudflare` 显式开启；普通构建与Pages默认关闭，单机模式强制关闭。这些关闭构建无超强选项、无权重请求或缓存探测，不因导入含 `strong` 的存档而开启。设置旁的说明卡只在启用构建显示，996局固定开局模拟实战对比不代表真人胜率或每局通关保证。
+`vite.config.ts` 定义 `__QINGLAN_STRONG_AI__ = !standalone && process.env.VITE_STRONG_AI === '1'`，由 `src/core/build-mode.ts` 导出 `STRONG_AI_ENABLED`，Node源码测试缺省为false。`build:cloudflare` 显式开启；普通构建与Pages默认关闭，单机模式强制关闭。这些关闭构建无超强选项、无权重请求或缓存探测，不因导入含 `strong` 的存档而开启。选项显示名为四字「超强策略」；仅启用构建且当前选中或预览 `strong` 时显示小圆问号，视觉尺寸与44px点击区域分开。996局固定开局模拟实战对比不代表真人胜率或每局通关保证。
 
 `SAVE_SCHEMA = 52`，`SaveData.autoplayBuild.mode` 增加 `strong`；策略随同版本导出导入、续局及轮回保留。未解锁时选中超强仅为当前设置面板的预览，不改存档；完成本设备解锁且加载成功后，按 clone → writeSave → apply 保存并生效，保存失败可重试，关闭或切换后的迟到结果不得落档。设备资格单独存于 `qinglan-strong-ai-unlocked-v1`，不进入存档、不随导档转移，游戏内清档、轮回、普通／极限切换和清缓存均不删除；清理浏览器网站数据才会丢失。解锁成功后下载或策略保存失败不要求重复解锁；设备解锁不计入本世 `adUsage` 或道果扣分。
 
