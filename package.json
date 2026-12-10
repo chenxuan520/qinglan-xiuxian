@@ -13,7 +13,7 @@
     "check:npc-ai": "node -e \"require('node:fs').mkdirSync('artifacts', { recursive: true })\" && wrangler types artifacts/npc-ai-env.d.ts --config workers/npc-ai/wrangler.jsonc --env-interface NpcAiEnv && tsc -p workers/npc-ai/tsconfig.json",
     "deploy:npc-ai": "npm run check:npc-ai && wrangler deploy --config workers/npc-ai/wrangler.jsonc --keep-vars",
     "check:house-ads": "node -e \"require('node:fs').mkdirSync('artifacts', { recursive: true })\" && wrangler types artifacts/house-ads-env.d.ts --config workers/house-ads/wrangler.jsonc --env-interface HouseAdsEnv --strict-vars false && tsc -p workers/house-ads/tsconfig.json",
-    "deploy:house-ads": "npm run check:house-ads && wrangler deploy --config workers/house-ads/wrangler.jsonc --keep-vars && wrangler d1 execute DB --remote --yes --config workers/house-ads/wrangler.jsonc --command \"$(cat workers/house-ads/migrations/0006_strong_ai_placement.sql)\"",
+    "deploy:house-ads": "npm run check:house-ads && wrangler deploy --config workers/house-ads/wrangler.jsonc --keep-vars && wrangler d1 execute DB --remote --yes --config workers/house-ads/wrangler.jsonc --command=\"$(cat workers/house-ads/migrations/0006_strong_ai_placement.sql)\"",
     "check:leaderboard": "node -e \"require('node:fs').mkdirSync('artifacts', { recursive: true })\" && wrangler types artifacts/leaderboard-env.d.ts --config workers/leaderboard/wrangler.jsonc --env-interface LeaderboardEnv && tsc -p workers/leaderboard/tsconfig.json",
     "deploy:leaderboard": "npm run check:leaderboard && wrangler deploy --config workers/leaderboard/wrangler.jsonc --keep-vars",
     "preview": "vite preview --host 0.0.0.0",

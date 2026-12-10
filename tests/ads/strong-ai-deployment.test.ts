@@ -1,7 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { readFileSync } from 'node:fs';
+import { readFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { defaultAdPlatformSettings } from '../../src/ads/ad-platform-contract.ts';
 
 const migration = readFileSync(
@@ -101,10 +105,63 @@ test('空投放升级后仍为空，已有五位自定义配置不被覆盖；Wo
     ).scripts;
     assert.match(
       scripts['deploy:house-ads'],
-      /wrangler deploy[^&]+&& wrangler d1 execute DB --remote[^&]+--command "\$\(cat workers\/house-ads\/migrations\/0006_strong_ai_placement\.sql\)"$/,
+      /wrangler deploy[^&]+&& wrangler d1 execute DB --remote[^&]+--command="\$\(cat workers\/house-ads\/migrations\/0006_strong_ai_placement\.sql\)"$/,
     );
     assert.doesNotMatch(scripts['deploy:house-ads'], /--file/);
   } finally {
     db.close();
+  }
+});
+
+test('实际Wrangler CLI读取含双横线注释的迁移参数，并返回前后两份配置', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const state = mkdtempSync(join(tmpdir(), 'qinglan-strong-ad-cli-'));
+  const executable = join(root, 'node_modules/.bin/wrangler');
+  const config = 'workers/house-ads/wrangler.jsonc';
+  const initial = ['0001_ad_config.sql', '0003_ad_platform.sql']
+    .map((name) => readFileSync(join(root, 'workers/house-ads/migrations', name), 'utf8'))
+    .join('\n');
+  const options = {
+    cwd: root,
+    encoding: 'utf8' as const,
+    timeout: 60000,
+    env: { ...process.env, CI: 'true' },
+  };
+  try {
+    execFileSync(
+      executable,
+      [
+        'd1',
+        'execute',
+        'DB',
+        '--local',
+        '--yes',
+        '--config',
+        config,
+        '--persist-to',
+        state,
+        `--command=${initial}`,
+      ],
+      options,
+    );
+    const script = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).scripts[
+      'deploy:house-ads'
+    ];
+    // 执行真正发布命令的D1片段；只把目标换成本地隔离库，绝不触碰远程。
+    const command =
+      script
+        .slice(script.indexOf('wrangler d1 execute'))
+        .replace('wrangler ', `${JSON.stringify(executable)} `)
+        .replace('--remote', '--local') + ` --persist-to ${JSON.stringify(state)} --json`;
+    assert.doesNotMatch(command, /--remote/);
+    const outputs = JSON.parse(execFileSync('bash', ['-c', command], options));
+    const rows = outputs.flatMap((r: { results: unknown[] }) => r.results);
+    assert.equal(rows.length, 2, '普通查询必须返回两次SELECT结果，不能只有批量导入统计');
+    assert.equal(rows[0].revision, 0);
+    assert.equal(rows[1].revision, 1);
+    assert.equal(JSON.parse(rows[0].settings).adsense.placements['strong-ai'], undefined);
+    assert.equal(JSON.parse(rows[1].settings).adsense.placements['strong-ai'], 'qinglan-strong-ai');
+  } finally {
+    rmSync(state, { recursive: true, force: true });
   }
 });
