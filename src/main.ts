@@ -51,6 +51,7 @@ import {
   guidePanel,
   importConfirmPanel,
   lobbyView,
+  macroLobbyEntry,
   pausePanel,
   restartRunPanel,
   retreatResultPanel,
@@ -206,6 +207,7 @@ import { closeNpcChat, mountNpcChat, mountTeaStory, NPC_AI_BASE } from './town/n
 import { openOfflinePanel, offlineAction, initOffline } from './services/offline.ts';
 import { settingsContent, settingsSoundNote, autoplayBuildContent } from './ui/settings-ui.ts';
 import { strongAutoplayClient } from './battle/strong-autoplay-client.ts';
+import { macroAiClient } from './macro/macro-ai-client.ts';
 import { StrongAutoplaySettings } from './ui/strong-autoplay-settings.ts';
 import { bindStrongAutoplayHelp } from './ui/strong-autoplay-help.ts';
 import { townVisit } from './town/town-history.ts';
@@ -523,6 +525,7 @@ function writeSave(data: SaveData, run: Game | null, reset = false) {
     storageNote.textContent = '关于《叩仙门》 · GitHub';
   }
   chronicleSource.observe(data, reset);
+  if (typeof macroAiClient !== 'undefined') macroAiClient?.invalidateRecommendation();
   if (reset) {
     hideAchievementNotice();
     letterReminder.clear();
@@ -585,8 +588,160 @@ function refreshAutoplaySettings(focusId?: string) {
   if (section) section.scrollTop = scroll;
   if (focusId) modal.querySelector<HTMLElement>(`#${focusId}`)?.focus({ preventScroll: true });
 }
+let macroHostTimer: number | undefined;
+function clearMacroHostTimer() {
+  window.clearTimeout(macroHostTimer);
+  macroHostTimer = undefined;
+}
+function stopMacroHosting(reason = '', rerender = false): boolean {
+  clearMacroHostTimer();
+  const changed = macroAiClient?.stopHosting(reason) ?? false;
+  if (rerender && !game && !saveLock) {
+    if (panel === 'macro-ai') renderMacroAiPanel();
+    else if (!inMortalWorld && !panel) renderLobby();
+  }
+  return changed;
+}
+function renderMacroAiPanel() {
+  if (!macroAiClient || game || saveLock) return;
+  panel = 'macro-ai';
+  if (macroAiClient.unlocked && macroAiClient.state === 'idle') {
+    if (macroAiClient.unlockStatus === 'unlock-error') macroAiClient.unlockStatus = 'idle';
+    void strongAutoplayClient?.preload();
+    void macroAiClient.preload(false).then(() => {
+      if (panel === 'macro-ai' && !game && !saveLock) renderMacroAiPanel();
+    });
+  }
+  const sub = isExtremeLife(save) ? '极限一命 · 宏观策略与托管' : '超强推演 · 宏观策略与托管';
+  const body = macroAiClient.renderPanelBody(save, !!pendingRun);
+  if (!body) {
+    panelFrame(
+      '问道参谋',
+      sub,
+      '<div class="macro-panel"><p class="panel-note" role="status">正在载入问道参谋模块…</p></div>',
+    );
+    void macroAiClient.ensureModule(false).then((mod) => {
+      if (panel !== 'macro-ai' || game || saveLock) return;
+      if (!mod) {
+        panelFrame(
+          '问道参谋',
+          sub,
+          '<div class="macro-panel"><p class="panel-note" role="status">模块加载失败，请检查网络后重试。</p><button class="secondary-button" data-action="macro-reload">重新加载</button></div>',
+        );
+        return;
+      }
+      renderMacroAiPanel();
+    });
+    return;
+  }
+  panelFrame('问道参谋', sub, body);
+}
+function macroHostShell() {
+  return {
+    get save() {
+      return save;
+    },
+    get pendingRun() {
+      return pendingRun;
+    },
+    get game() {
+      return game;
+    },
+    get assetsReady() {
+      return assetsReady;
+    },
+    get sceneLoading() {
+      return sceneLoading;
+    },
+    get saveLock() {
+      return saveLock;
+    },
+    get inMortalWorld() {
+      return inMortalWorld;
+    },
+    get panel() {
+      return panel;
+    },
+    get modal() {
+      return modal;
+    },
+    get difficulty() {
+      return difficulty;
+    },
+    set difficulty(next: number) {
+      difficulty = next;
+    },
+    get selectedStage() {
+      return selectedStage;
+    },
+    set selectedStage(next: number) {
+      selectedStage = next;
+    },
+    get selectedTreasure() {
+      return selectedTreasure;
+    },
+    set selectedTreasure(next: string) {
+      selectedTreasure = next;
+    },
+    clearModalPanel: () => {
+      panel = '';
+      modal.innerHTML = '';
+    },
+    writeSave,
+    syncHumanStories,
+    renderLobby,
+    renderMacroAiPanel,
+    renderLifespanEnd,
+    renderTribulationPending,
+    renderSectDues,
+    showMarketAmbush,
+    beginTribulation,
+    startRun,
+    mobileDisplayEnter: () => {
+      void mobileDisplay.enter();
+    },
+    toast,
+    stopMacroHosting,
+    scheduleMacroLobbyStep,
+    preloadBattleStrongAi: (retry = false) => {
+      void strongAutoplayClient?.preload(retry);
+    },
+    resetBattleStrongAi: () => {
+      strongAutoplayClient?.reset();
+    },
+  };
+}
+function scheduleMacroLobbyStep(delayMs = 850) {
+  clearMacroHostTimer();
+  if (!macroAiClient?.hosting || game || inMortalWorld || saveLock || pendingRun) return;
+  const token = macroAiClient.hostToken;
+  macroHostTimer = window.setTimeout(() => {
+    macroAiClient?.runLoadedHostStep(macroHostShell(), token);
+  }, delayMs);
+}
+function handleMacroAction(action: string, id?: string): boolean {
+  const client = macroAiClient;
+  if (!client) return false;
+  if (action === 'macro-host-stop') {
+    stopMacroHosting('已手动暂停仙途托管', true);
+    toast('已暂停仙途托管');
+    return true;
+  }
+  if (game || saveLock) return false;
+  if (action === 'macro-reload') {
+    const task = client.unlocked ? client.preload(true) : client.ensureModule(true);
+    void task.then(() => {
+      if (panel === 'macro-ai' && !game && !saveLock) renderMacroAiPanel();
+    });
+    renderMacroAiPanel();
+    return true;
+  }
+  return client.dispatchLoadedAction(macroHostShell(), action, id);
+}
 function lockStaleSave() {
   saveLock = 'stale';
+  if (typeof stopMacroHosting === 'function')
+    stopMacroHosting('存档已在其他窗口更新，已暂停托管', false);
   clearInput();
   game?.pause();
   renderSaveLock();
@@ -757,17 +912,40 @@ function renderLobby(returnYears?: number) {
     assetsReady,
     storageAvailable,
     window.matchMedia('(max-width: 640px)').matches,
+    typeof macroAiClient !== 'undefined' && macroAiClient
+      ? macroLobbyEntry(macroAiClient.lobbyBannerView(save))
+      : '',
   );
   ui.querySelector('.journey-actions [data-action="arsenal"]')?.remove();
   syncChronicleIndicators();
   letterReminder.queue();
   queueRanking();
-  if (sectDuesPending(save)) renderSectDues();
-  else if (returnYears !== undefined && returnYears > 0)
+  if (sectDuesPending(save)) {
+    if (
+      typeof macroAiClient !== 'undefined' &&
+      macroAiClient?.hosting &&
+      !game &&
+      !saveLock &&
+      !pendingRun
+    )
+      scheduleMacroLobbyStep(600);
+    else renderSectDues();
+  } else if (returnYears !== undefined && returnYears > 0)
     toast(
       `山中一程，人间已过 ${returnYears < 0.1 ? '不足 0.1' : Number(returnYears.toFixed(1))} 年。`,
       3000,
     );
+  if (
+    !game &&
+    !inMortalWorld &&
+    !panel &&
+    !saveLock &&
+    !pendingRun &&
+    typeof macroAiClient !== 'undefined' &&
+    macroAiClient?.hosting
+  ) {
+    scheduleMacroLobbyStep(sectDuesPending(save) ? 600 : 850);
+  }
 }
 
 function renderEpilogue() {
@@ -970,6 +1148,8 @@ function loadAmbushFlow() {
 }
 function showMarketAmbush() {
   if (!save.mortal.marketSocial?.ambush || saveLock) return;
+  if (typeof stopMacroHosting === 'function')
+    stopMacroHosting('遭遇坊外劫修，已暂停仙途托管', false);
   panel = 'market-ambush-loading';
   closeNpcChat();
   panelFrame('山路逢劫', '坊市之外 · 退路未断', '<p>辨清来路，护住行囊…</p>');
@@ -1148,6 +1328,8 @@ function tickMortal(now: number) {
 
 function showPanel(name: string) {
   if (name === 'settings') strongAutoplaySettings?.close();
+  if (name === 'macro-ai' && typeof macroAiClient !== 'undefined')
+    macroAiClient?.closeUnlockWatch();
   return sceneFlow.showPanel(shellBindings(), name);
 }
 function rememberPanel(): PanelLocation {
@@ -1162,6 +1344,8 @@ function panelFrame(title: string, subtitle: string, body: string, wide = false)
     closeStrongHelp?.();
     closeStrongHelp = undefined;
   }
+  if (panel !== 'macro-ai' && typeof macroAiClient !== 'undefined')
+    macroAiClient?.closeUnlockWatch();
   if (panel) hideLetterReminder();
   if (panel !== 'leaderboard') {
     rankingPanel?.destroy();
@@ -1208,6 +1392,10 @@ function syncChronicleIndicators(force = true) {
 function renderPanel() {
   if (panel === 'leaderboard') {
     renderRanking();
+    return;
+  }
+  if (panel === 'macro-ai') {
+    renderMacroAiPanel();
     return;
   }
   sceneFlow.renderPanel(shellBindings());
@@ -1450,7 +1638,11 @@ function finishRun() {
   }
   if (game?.tribulation) {
     if (game.state === 'won') finishTribulation();
-    else if (game.state === 'lost') renderTribulationForfeit();
+    else if (game.state === 'lost') {
+      if (typeof macroAiClient !== 'undefined' && macroAiClient?.hosting)
+        beginJourneyFarewell('tribulation');
+      else renderTribulationForfeit();
+    }
     return;
   }
   if (!game || settled || (game.state !== 'won' && game.state !== 'lost')) return;
@@ -1499,6 +1691,16 @@ function finishRun() {
   Object.assign(save, next);
   settled = true;
   rewards = result;
+  if (!game.endless && typeof macroAiClient !== 'undefined' && macroAiClient) {
+    macroAiClient.recordBattleFinished(game.stage, game.state === 'won');
+    if (
+      game.state === 'won' &&
+      save.completed.includes(FINAL_TRIAL_STAGE) &&
+      macroAiClient.hosting &&
+      typeof stopMacroHosting === 'function'
+    )
+      stopMacroHosting('七劫已破，仙途圆满！', false);
+  }
   trackRunEnd(game.state === 'won' ? 'won' : abandonConfirm ? 'abandon' : 'lost', game);
   if (game.state === 'won') {
     selectedStage = Math.min(STAGES.length - 1, game.stage + 1);
@@ -1528,7 +1730,10 @@ function renderDeath() {
     renderLifespanEnd();
     return;
   }
-  if (game.revivesUsed >= MAX_REVIVES) {
+  if (
+    game.revivesUsed >= MAX_REVIVES ||
+    (typeof macroAiClient !== 'undefined' && macroAiClient?.hosting && !game.endless)
+  ) {
     finishRun();
     return;
   }
@@ -1582,7 +1787,38 @@ function closeRewardAd() {
   return sceneFlow.closeRewardAd(shellBindings());
 }
 function renderResult() {
-  return sceneFlow.renderResult(shellBindings());
+  sceneFlow.renderResult(shellBindings());
+  if (
+    typeof macroAiClient === 'undefined' ||
+    !macroAiClient?.hosting ||
+    saveLock ||
+    !game ||
+    !settled ||
+    game.endless
+  )
+    return;
+  if (save.completed.includes(FINAL_TRIAL_STAGE)) {
+    stopMacroHosting('七劫已破，仙途圆满！', false);
+    return;
+  }
+  if (lifespanInfo(save).remaining <= 0) {
+    stopMacroHosting('寿元已尽，已暂停仙途托管', false);
+    return;
+  }
+  const token = macroAiClient.hostToken;
+  clearMacroHostTimer();
+  macroHostTimer = window.setTimeout(() => {
+    if (
+      !macroAiClient?.hosting ||
+      macroAiClient.hostToken !== token ||
+      saveLock ||
+      !game ||
+      !settled ||
+      panel !== ''
+    )
+      return;
+    returnLobby();
+  }, 1100);
 }
 function ensureScene(
   stage: number,
@@ -1716,6 +1952,11 @@ function resetLifetime(
     return false;
   }
   resetEndlessForNewLife(next);
+  if (typeof stopMacroHosting === 'function') stopMacroHosting('', false);
+  if (typeof macroAiClient !== 'undefined' && macroAiClient) {
+    macroAiClient.resetSession();
+    macroAiClient.stopReason = '';
+  }
   if (rerolling) retargetPendingFirstTour(save.medicine.recipeSeed, next.medicine.recipeSeed);
   Object.assign(save, next);
   shownHumanLetters.clear();
@@ -1759,11 +2000,30 @@ function renderTribulationPending() {
 
   panelFrame(...tribulationPendingPanel(save, assetsReady, !!pendingRun?.tribulation));
   modal.querySelector('[data-action="close"]')?.remove();
+  if (typeof macroAiClient !== 'undefined' && macroAiClient?.hosting && !saveLock) {
+    const token = macroAiClient.hostToken;
+    clearMacroHostTimer();
+    macroHostTimer = window.setTimeout(() => {
+      if (
+        !macroAiClient?.hosting ||
+        macroAiClient.hostToken !== token ||
+        saveLock ||
+        panel !== 'tribulation-pending'
+      )
+        return;
+      if (!assetsReady) {
+        renderTribulationPending();
+        return;
+      }
+      beginTribulation();
+    }, 900);
+  }
 }
 function beginTribulation() {
   return sceneFlow.beginTribulation(shellBindings());
 }
 function renderTribulationForfeit() {
+  if (typeof stopMacroHosting === 'function') stopMacroHosting('已暂停仙途托管', false);
   if (game) {
     game.pause();
     runtimeLoop.previousState = game.state;
@@ -1775,7 +2035,37 @@ function renderTribulationForfeit() {
   modal.querySelector('[data-action="close"]')?.remove();
 }
 function finishTribulation() {
-  return sceneFlow.finishTribulation(shellBindings());
+  sceneFlow.finishTribulation(shellBindings());
+  if (
+    typeof macroAiClient === 'undefined' ||
+    !macroAiClient?.hosting ||
+    saveLock ||
+    panel !== 'tribulation-won'
+  )
+    return;
+  const token = macroAiClient.hostToken;
+  clearMacroHostTimer();
+  macroHostTimer = window.setTimeout(() => {
+    if (
+      !macroAiClient?.hosting ||
+      macroAiClient.hostToken !== token ||
+      saveLock ||
+      panel !== 'tribulation-won'
+    )
+      return;
+    if (pendingRun) {
+      restoreRun();
+      if (game && game.state === 'paused' && macroAiClient?.hosting) {
+        panel = '';
+        modal.innerHTML = '';
+        game.resume();
+      }
+    } else {
+      panel = '';
+      modal.innerHTML = '';
+      renderLobby();
+    }
+  }, 900);
 }
 function endLifetime() {
   const life = lifespanInfo(save);
@@ -1796,6 +2086,11 @@ function renderJourneyFarewell(reason: NonNullable<SaveData['pendingReincarnatio
 function beginJourneyFarewell(reason: NonNullable<SaveData['pendingReincarnation']>) {
   if (reason === 'ambush' && save.mortal.marketSocial?.ambush?.snapshot.outcome !== 'defeat')
     return;
+  if (typeof stopMacroHosting === 'function')
+    stopMacroHosting(
+      reason === 'extreme' ? '极限一命战败，此世落幕' : '此世已止，已暂停仙途托管',
+      false,
+    );
   const ended = structuredClone(save);
   if (reason === 'extreme') {
     if (!endExtremeLife(ended, 'defeat') && ended.pendingReincarnation !== 'extreme') return;
@@ -1831,6 +2126,7 @@ function beginJourneyFarewell(reason: NonNullable<SaveData['pendingReincarnation
   renderJourneyFarewell(reason);
 }
 function renderLifespanEnd() {
+  if (typeof stopMacroHosting === 'function') stopMacroHosting('寿元已尽，已暂停仙途托管', false);
   clearInput();
   panel = 'lifespan-ended';
 
@@ -1952,6 +2248,8 @@ function shellBindings(): ActionShell {
     get guideTab() { return guideTab; },
     set guideTab(next) { guideTab = next; },
     get handleAction() { return handleAction; },
+    get handleMacroAction() { return typeof handleMacroAction === 'function' ? handleMacroAction : undefined; },
+    get stopMacroHosting() { return typeof stopMacroHosting === 'function' ? stopMacroHosting : undefined; },
     get handleMarketAmbushAction() { return handleMarketAmbushAction; },
     get hometownLetterContent() { return hometownLetterContent; },
     get humanStoryContent() { return humanStoryContent; },

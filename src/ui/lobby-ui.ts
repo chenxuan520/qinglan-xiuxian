@@ -93,6 +93,25 @@ export function saveLockPanel(
   ];
 }
 
+export interface MacroLobbyView {
+  visible: boolean;
+  hosting: boolean;
+  extreme: boolean;
+  steps: number;
+  statusText: string;
+}
+
+const escapeLobbyText = (text: string) =>
+  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+export function macroLobbyEntry(view: MacroLobbyView): string {
+  if (!view.visible) return '';
+  const actions = view.hosting
+    ? `<button class="secondary-button" data-action="macro-ai">查看推演</button><button class="secondary-button macro-stop-button" data-action="macro-host-stop">暂停托管</button>`
+    : `<button class="secondary-button" data-action="macro-ai">打开参谋 ${smallIcon('arrow')}</button>`;
+  return `<section class="macro-ai-entry${view.hosting ? ' is-hosting' : ''}" aria-label="问道参谋与仙途托管"><div class="macro-ai-entry-copy"><small>${view.hosting ? '<span class="status-dot"></span>' : ''}<span>${view.extreme ? '极限一命 · 宏观 AI' : '超强推演 · 宏观 AI'}</span></small><strong>问道参谋${view.hosting ? ' · 仙途托管中' : ''}</strong><span class="macro-ai-entry-note">${escapeLobbyText(view.statusText)}</span></div><div class="macro-ai-entry-actions">${actions}</div></section>`;
+}
+
 export function lobbyView(
   save: SaveData,
   selectedStage: number,
@@ -103,6 +122,7 @@ export function lobbyView(
   assetsReady: boolean,
   storageAvailable: boolean,
   narrow: boolean,
+  macroEntryHtml = '',
 ): string {
   const stage = STAGES[selectedStage],
     realm = currentRealm(save),
@@ -130,6 +150,7 @@ export function lobbyView(
       ${spiritRootSummary(save, true)}
       ${pendingRun ? `<div class="resume-banner"><div><span class="status-dot"></span>尚有一段仙缘未了<small>${pendingRun.encounterName} · ${formatTime(pendingRun.time)} · ${pathInfo(pendingRun.path).name} · 局内 ${pendingRun.level} 级</small></div><button class="secondary-button" data-action="restore">继续上次历练 ${smallIcon('arrow')}</button></div>` : ''}
       ${homeTownEntrance(save)}
+      ${macroEntryHtml}
       <section class="expedition" aria-label="选择秘境">
         <div class="journey-selection"><div class="journey-destination" aria-live="polite"><small>第${stage.chapter}境 · ${save.completed.includes(selectedStage) ? '故地重游' : '此行将至'}</small><h3>${stage.name}</h3><p>${stage.description}</p><div class="journey-destination-facts"><span>${selectedStage === FINAL_TRIAL_STAGE ? `仙尊最早 ${formatTime(TRIAL_BOSS_TIMES.at(-1)!)}` : `历练 ${stage.minutes} 分钟`}</span><span>每分钟 ${STAGE_YEARS_PER_MINUTE[selectedStage]} 年</span><span>妖王 · ${stage.boss}</span></div></div><div class="journey-depart"><div class="loadout-preview"><span>本命法宝</span><button data-action="arsenal">${icon(save.starter, treasure(save.starter).color)}${treasure(save.starter).name}${smallIcon('arrow')}</button></div><button class="primary-button embark" data-action="start" ${assetsReady ? '' : 'disabled'}><span>${assetsReady ? (completed ? '再入山河' : '踏入秘境') : '秘境凝聚中…'}</span>${smallIcon('arrow')}</button><small>${pathInfo(save.path).name} · <span class="difficulty-name difficulty-${difficulty}">${DIFFICULTIES[difficulty].name}</span></small></div></div>
         <div class="path-selection"><span class="field-label">修行之道 · 本局法宝与功法路线</span><div class="path-grid" role="group" aria-label="选择修行路线">${CULTIVATION_PATHS.map((p) => `<button data-action="path" data-id="${p.id}" class="path-card ${save.path === p.id ? 'active' : ''}" aria-pressed="${save.path === p.id}" ${save.mortal.member && p.id !== save.path ? 'disabled' : ''} style="--path-color:${p.color}"><strong>${p.name}</strong><span>${p.desc}</span></button>`).join('')}</div><small>正道、魔道各 18 件法宝与 8 种功法，兼修可混搭。${save.mortal.member ? '宗门在籍：仅可修习本门路线，退宗后解锁其他路线。' : '路线仅影响新历练，续局保留原路线。'}</small></div>

@@ -166,3 +166,17 @@ test('指南答疑与检索语料不进入首屏，完整组件只在点击后�
     assert.equal(entry.has(lazy), false, lazy + '进入首屏');
   assert.match(source('guide-ask-entry'), /import\('\.\/guide-ask\.ts'\)/);
 });
+
+test('宏观 AI 推理、编码、动作表与权重解码只在按需模块加载，不进入首屏静态依赖图', () => {
+  const entry = entryModules();
+  for (const lazy of [
+    'neural-macro',
+    'macro-actions',
+    'macro-observation',
+    'macro-actor',
+    'macro-weights',
+  ]) {
+    assert.equal(entry.has(lazy), false, `${lazy} 被静态导入进了首屏入口`);
+  }
+  assert.match(source('macro-ai-client'), /import\('\.\/neural-macro\.ts'\)/);
+});

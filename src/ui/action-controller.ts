@@ -34,6 +34,7 @@ import type {
 } from '../core/data.ts';
 import { changeAutoplayBuild } from '../battle/autoplay-build.ts';
 import { strongAutoplayClient } from '../battle/strong-autoplay-client.ts';
+import { macroAiClient } from '../macro/macro-ai-client.ts';
 import type { StrongAutoplaySettings } from './strong-autoplay-settings.ts';
 import { clearLegacyEndless } from '../battle/endless.ts';
 import { compactHud } from '../battle/compact-hud.ts';
@@ -438,6 +439,8 @@ export interface ActionShell {
   readonly settingsContent: typeof settingsContent;
   readonly refreshAutoplaySettings: (focusId?: string) => void;
   readonly strongAutoplaySettings?: StrongAutoplaySettings | null;
+  readonly handleMacroAction?: (action: string, id?: string) => boolean;
+  readonly stopMacroHosting?: (reason?: string, rerender?: boolean) => void;
   readonly settlementModal: typeof settlementModal;
   readonly showAuction: () => void;
   readonly startAdCountdown: (action: string, label: string) => void;
@@ -456,6 +459,31 @@ export interface ActionShell {
   readonly visitHometown: typeof visitHometown;
   readonly watchAdPlacement: typeof watchAdPlacement;
 }
+
+const MACRO_HOST_STOP_ACTIONS = new Set([
+  'start',
+  'retry',
+  'restore',
+  'new-run',
+  'settings',
+  'cultivation',
+  'arsenal',
+  'bestiary',
+  'medicine',
+  'guide',
+  'mortal-enter',
+  'endless',
+  'about',
+  'chronicle',
+  'reincarnate',
+  'prologue-revisit',
+  'home',
+  'stage',
+  'path',
+  'difficulty',
+  'tribulation-start',
+  'tribulation-forfeit',
+]);
 
 export function dispatchAction(shell: ActionShell, action: string, id?: string) {
   if (isExtremeLife(shell.save) && EXTREME_AD_ACTIONS.has(action)) return;
@@ -488,6 +516,14 @@ export function dispatchAction(shell: ActionShell, action: string, id?: string) 
     if (action === 'finish-run') shell.finishRun();
     return;
   }
+  if (!shell.game && macroAiClient?.hosting && MACRO_HOST_STOP_ACTIONS.has(action)) {
+    shell.stopMacroHosting?.('已由手动操作接管', false);
+  }
+  if (action === 'macro-ai' && !shell.game && macroAiClient) {
+    shell.showPanel('macro-ai');
+    return;
+  }
+  if (action.startsWith('macro-') && shell.handleMacroAction?.(action, id)) return;
   if (handleOpening(shell, action, id)) return;
   if (handleImmortalGate(shell, action)) return;
   if (handleNavigation(shell, action)) return;
@@ -1478,6 +1514,8 @@ function applyImportedSave(shell: ActionShell, candidate: ImportCandidate) {
     return;
   }
   clearLegacyEndless();
+  shell.stopMacroHosting?.();
+  if (typeof macroAiClient !== 'undefined') macroAiClient?.resetSession();
   Object.assign(shell.save, next);
   shell.pendingRun = run;
   if (run) run.save = shell.save;
@@ -1788,6 +1826,7 @@ function handleToggles(shell: ActionShell, action: string): boolean {
     }
     shell.save.autoplay = next.autoplay;
     strongAutoplayClient?.reset();
+    if (!shell.save.autoplay) shell.stopMacroHosting?.('已暂停仙途托管', false);
     shell.clearInput();
     shell.aiChoiceTime = 0;
     shell.nextAiMove = 0;
@@ -1816,8 +1855,10 @@ function handleToggles(shell: ActionShell, action: string): boolean {
 
 // 关闭与返回首页，以及设置、关于、指南、丹药和各修行面板。
 function handlePanels(shell: ActionShell, action: string, id?: string): boolean {
-  if (shell.panel === 'settings' && shell.strongAutoplaySettings?.handleAction(action, id))
+  if (shell.panel === 'settings' && shell.strongAutoplaySettings?.handleAction(action, id)) {
+    macroAiClient?.invalidateRecommendation();
     return true;
+  }
   if (action === 'close') {
     if (shell.panel === 'treasure-detail' && shell.treasureReturn) {
       const location = shell.treasureReturn;
@@ -1928,6 +1969,7 @@ function handlePanels(shell: ActionShell, action: string, id?: string): boolean 
     }
     shell.save.autoplayBuild = build;
     strongAutoplayClient?.reset();
+    macroAiClient?.invalidateRecommendation();
     shell.refreshAutoplaySettings(
       action === 'autoplay-build' ? 'autoplay-build-mode' : `autoplay-build-target-${field}`,
     );
@@ -2113,12 +2155,14 @@ function handlePreparation(shell: ActionShell, action: string, id?: string): boo
     const next = shell.structuredClone(shell.save);
     next.starter = shell.selectedTreasure;
     if (!savePreparation(shell, next)) return true;
+    macroAiClient?.invalidateRecommendation();
     shell.renderLobby();
     shell.renderPanel();
     shell.toast(`已将${shell.treasure(shell.selectedTreasure).name}设为本命法宝`);
   }
   if (action === 'forge') {
     shell.forgeTreasure(shell);
+    macroAiClient?.invalidateRecommendation();
   }
   if (action === 'retreat' && !shell.game && shell.panel === 'cultivation') {
     const input = shell.document.querySelector<HTMLInputElement>('#retreat-years');
@@ -2127,6 +2171,7 @@ function handlePreparation(shell: ActionShell, action: string, id?: string): boo
     const result = shell.retreat(next, Number(input.value));
     if (!result) return true;
     if (!savePreparation(shell, next, true)) return true;
+    macroAiClient?.invalidateRecommendation();
     shell.renderLobby();
     if (shell.tribulationDue(shell.save)) {
       shell.renderTribulationPending();
@@ -2141,6 +2186,7 @@ function handlePreparation(shell: ActionShell, action: string, id?: string): boo
     const next = shell.structuredClone(shell.save);
     if (!shell.train(next, id as 'vitality' | 'power' | 'speed')) return true;
     if (!savePreparation(shell, next, true)) return true;
+    macroAiClient?.invalidateRecommendation();
     shell.renderLobby();
     shell.renderPanel();
     shell.gameAudio.play('upgrade');
@@ -2206,6 +2252,7 @@ function handleRun(shell: ActionShell, action: string, id?: string) {
   }
   if (action === 'return') shell.returnLobby();
   if (action === 'pause' && shell.game) {
+    shell.stopMacroHosting?.('已暂停仙途托管', false);
     shell.abandonConfirm = false;
     shell.clearInput();
     shell.panel = '';

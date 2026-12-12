@@ -58,6 +58,7 @@ export async function retryModule<T>(name: string, prefix: string, attempt: numb
       ['market-event-ui', 'src/market/market-event-ui.ts'],
       ['npc-chat', 'src/town/npc-chat.ts'],
       ['neural-autoplay', 'src/battle/neural-autoplay.ts'],
+      ['neural-macro', 'src/macro/neural-macro.ts'],
       ['orientation', 'src/battle/orientation.ts'],
       ['town-scene', 'src/town/town-scene.ts'],
       ['treasure-trial-ui', 'src/items/treasure-trial-ui.ts'],

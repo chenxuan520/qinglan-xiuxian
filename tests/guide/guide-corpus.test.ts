@@ -84,8 +84,9 @@ test('指南及答疑重试只取对应分块，不被同前缀模块抢先匹�
     };
     visit(source);
   }
-  assert.equal(names.size, 16);
+  assert.equal(names.size, 17);
   assert.ok(names.has('neural-autoplay'));
+  assert.ok(names.has('neural-macro'));
   const filename = join(root, 'src/core/module-source.ts');
   const source = ts.createSourceFile(
     filename,

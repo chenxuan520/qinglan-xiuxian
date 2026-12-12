@@ -310,6 +310,338 @@
   max-width: 100%;
   margin-top: 10px;
 }
+.macro-ai-entry {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 13px 18px;
+  margin-bottom: 20px;
+  border: 1px solid #9dc4ae50;
+  background: linear-gradient(125deg, #163b33e8, #102a26e8);
+  box-sizing: border-box;
+  max-width: 100%;
+}
+.macro-ai-entry.is-hosting {
+  border-color: #d8c27a88;
+}
+.macro-ai-entry-copy {
+  min-width: 0;
+  display: grid;
+  gap: 4px;
+}
+.macro-ai-entry-copy small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--jade);
+}
+.macro-ai-entry .status-dot {
+  margin-right: 0;
+  flex-shrink: 0;
+}
+.macro-ai-entry-copy strong {
+  font-size: 14px;
+  color: var(--gold);
+  font-weight: 500;
+}
+.macro-ai-entry-note {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.macro-ai-entry-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.macro-ai-entry-actions button {
+  min-height: 44px;
+  padding: 9px 14px;
+  white-space: nowrap;
+}
+.macro-stop-button {
+  border-color: #d79c6e80;
+  color: #f4d6b5;
+}
+.macro-nowrap {
+  white-space: nowrap;
+}
+.macro-panel {
+  display: grid;
+  gap: 14px;
+  text-align: left;
+}
+.macro-panel .panel-note {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.75;
+  color: var(--muted);
+}
+.macro-panel .primary-button:disabled {
+  opacity: 0.72;
+  color: #b7c6b9;
+  background: #1a3e35;
+  border-color: #6b887855;
+  box-shadow: none;
+}
+.macro-unlock {
+  margin-top: 0;
+}
+.macro-unlock ul {
+  margin: 10px 0 12px;
+  padding-left: 18px;
+  display: grid;
+  gap: 6px;
+  font-size: 12px;
+  line-height: 1.65;
+  color: var(--muted);
+}
+.macro-unlock li b {
+  white-space: nowrap;
+}
+.macro-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.macro-facts span {
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  background: #0d2b26;
+}
+.macro-mode-tag {
+  color: var(--jade);
+  border-color: #9dc4ae50;
+}
+.macro-mode-tag.is-extreme {
+  color: #e6ad90;
+  border-color: #d98d6855;
+}
+.macro-notice {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: #10322b;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--jade);
+}
+.macro-notice.is-warn {
+  border-color: #d89b6e66;
+  color: #f4d3b0;
+}
+.macro-card {
+  padding: 16px;
+  border: 1px solid var(--border);
+  background: #0f312be0;
+  display: grid;
+  gap: 10px;
+}
+.macro-primary-card {
+  border-color: #d8c27a55;
+}
+.macro-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.macro-card-head h3,
+.macro-primary-card > h3 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--gold);
+  font-weight: 500;
+}
+.macro-primary-card > p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+  line-height: 1.7;
+}
+.macro-card-head button {
+  min-height: 44px;
+  padding: 8px 12px;
+  font-size: 12px;
+}
+.macro-badge,
+.macro-host-state {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--jade);
+}
+.macro-host-state.is-active {
+  border-color: #d8c27a88;
+  color: var(--gold);
+  background: #264835;
+}
+.macro-prob {
+  margin-left: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.macro-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.macro-card-actions button {
+  min-height: 44px;
+}
+.macro-alts {
+  margin-top: 4px;
+}
+.macro-alt-list {
+  display: grid;
+  gap: 8px;
+  margin-top: 6px;
+}
+.macro-alt-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  background: #0b2622;
+}
+.macro-alt-item > div {
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+.macro-alt-item strong {
+  font-size: 13px;
+  color: var(--gold);
+  font-weight: 500;
+}
+.macro-alt-item small {
+  font-size: 11px;
+  color: var(--muted);
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.macro-alt-item button {
+  min-height: 44px;
+  padding: 8px 14px;
+  flex-shrink: 0;
+}
+.macro-history {
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.macro-history strong {
+  color: var(--jade);
+  font-weight: 500;
+}
+.macro-history ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  display: grid;
+  gap: 4px;
+}
+.macro-history .is-fight {
+  color: var(--gold);
+}
+@media (max-width: 650px) {
+  .macro-ai-entry {
+    margin-top: 18px;
+    flex-direction: column;
+    align-items: stretch;
+    padding: 12px 14px;
+    gap: 10px;
+  }
+  .macro-ai-entry-actions {
+    width: 100%;
+  }
+  .macro-ai-entry-actions button {
+    flex: 1;
+  }
+  .macro-card {
+    padding: 14px;
+  }
+  .macro-card-actions button,
+  .macro-alt-item button {
+    width: 100%;
+  }
+  .macro-alt-item {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+@media (max-height: 450px) {
+  .macro-ai-entry {
+    padding: 10px 14px;
+    gap: 10px;
+  }
+  .modal-backdrop:has(.panel[data-panel='macro-ai']) {
+    padding: 8px 18px;
+  }
+  .panel-shell:has(.panel[data-panel='macro-ai']) {
+    max-height: calc(100svh - 16px);
+  }
+  .panel-shell:has(.panel[data-panel='macro-ai']) > .panel-actions {
+    padding: 8px 22px 2px;
+  }
+  .panel[data-panel='macro-ai'] {
+    padding: 0 22px 14px;
+  }
+  .panel[data-panel='macro-ai'] .panel-heading {
+    min-height: 0;
+    margin-bottom: 6px;
+  }
+  .panel[data-panel='macro-ai'] .panel-heading h2 {
+    font-size: 19px;
+  }
+  .macro-panel {
+    gap: 8px;
+  }
+  .macro-facts {
+    gap: 5px;
+    font-size: 11px;
+  }
+  .macro-facts span {
+    padding: 2px 7px;
+  }
+  .macro-unlock {
+    padding: 10px 14px;
+  }
+  .macro-unlock ul {
+    margin: 5px 0 7px;
+    gap: 3px;
+    font-size: 11px;
+    line-height: 1.4;
+  }
+  .macro-unlock button {
+    margin-top: 6px;
+  }
+  .macro-card {
+    padding: 10px 14px;
+    gap: 6px;
+  }
+  .macro-card-head h3,
+  .macro-primary-card > h3 {
+    font-size: 15px;
+  }
+  .macro-primary-card > p {
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .macro-card-actions button {
+    padding: 8px 18px;
+  }
+}
 .settings-volume {
   display: block;
   margin-top: 18px;

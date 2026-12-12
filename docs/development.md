@@ -138,6 +138,20 @@ QINGLAN_AI_WEIGHTS_FILE=artifacts/ai-train/ai-weights-v1.bin node --experimental
 
 导出与恢复测试用合成输入覆盖无损转换、坏长度、非有限数、HTTP失败、SHA不符及原子写入失败，可由仓库测试运行。原始训练一致性测试需要本地未提交的 `scripts/ai-train/model.ts`、`observation.ts`、`choice/model.ts`、`choice/obs.ts` 及上述私有checkpoint，须在具备这些输入的本机运行；纯净CI不具备这项复现条件，不能将缺输入时的跳过当作一致性通过。比较真实场景观测、原始Actor logits误差小于1e-6及最终决策一致性，不运行训练或用长平衡矩阵替代此测试。
 
+### 官网问道参谋与仙途托管（宏观 AI）
+
+同源 `STRONG_AI_ENABLED` 开关下，首页入口通过 `src/macro/macro-ai-client.ts` 与 `src/ui/lobby-ui.ts` 渲染轻量 `.macro-ai-entry` 条，核心编码（1,092 维）、179 动作掩码与执行、Actor 推理和面板 UI 全部置于按需模块 `src/macro/neural-macro.ts`；与设置中的「超强策略」共用设备解锁键 `qinglan-strong-ai-unlocked-v1`。默认构建、GitHub Pages 与单机包完全不含 `.macro-ai-entry`、`neural-macro` 或 `/ai/macro-v1.bin` 请求，成仙破关七劫、寿命终结或待轮回后首页也不展示该入口。
+
+单步「问道参谋」始终先深拷贝 `save` 与周期状态再推演 Top-1 / 备选，点击「照此执行／照此出战」走与游戏一致的 `writeSave` 校验及年岁、供奉、天劫、寿尽联动（所有终局与待办阻断也会在 `prepareMacroExecution` 内复用拦截）；连续「仙途托管」以 ~850ms 节拍自主推进筹备与出战，仅在确认进入对局或场景加载中后才累计托管步数与记录，开战自动保存 `autoplay = true` 与 `{ mode: 'strong' }` 并预载战斗权重，局内阵亡（含普通与一命大乘天劫败局）均走零广告直接结算（`beginJourneyFarewell`）并停止托管（`renderTribulationForfeit` 亦兜底停止托管）、七劫破关自动停止，途中遭遇定期供奉（灵石够则缴、不够则退宗）或大乘天劫（含局内天劫胜后恢复挂起战斗并继续）均闭环处理，手动切换面板、暂停、关自动历练、刷新或遭遇劫修即刻停止托管。
+
+宏观双模型权重元数据位于 `src/macro/macro-ai-weights.ts`（客户端地址 `/ai/macro-v1.bin`，独立 CacheStorage `qinglan-macro-ai-v1`）；「清除所有缓存资源」会清理 `qinglan-macro-ai-*` 缓存并保留解锁资格。冻结输入为 `artifacts/ai-train/step3-macro-best.json` 与 `artifacts/ai-train/step3-macro-extreme-best.json`（总参数各 86,694，均裁去 `[61645..86694)` Critic，仅导出各自前 61,645 维 Actor）。导出命令：
+
+```bash
+node --experimental-strip-types scripts/ai-train/export-macro-weights.ts
+```
+
+输出为忽略目录产物 `artifacts/ai-train/ai-macro-v1.bin`（`QLMC`＋小端 u32 版本 1＋小端 u32 的 `61645`/`61645`＋小端 Float32），合计 **493,176 字节**，SHA-256 为 **`eade4bbbd912edf5b4884ad488ad850bb16000dc8b9b345607d4b203facde9f1`**。正式附件由发布 Release 托管，`.github/workflows/cloudflare.yml` 传入变量 `QINGLAN_MACRO_AI_WEIGHTS_URL`，本地验证支持 `QINGLAN_MACRO_AI_WEIGHTS_FILE`；`scripts/assets/restore-ai-weights.ts` 默认同时恢复并校验战斗与宏观两份权重（可用 `--only-battle` 或 `--only-macro` 单项恢复）。本地预览构建与 5173 原子更新同样在复制静态资源前用 `restore-ai-weights.ts` 原子写入 `dist/ai/weights-v1.bin` 与 `dist/ai/macro-v1.bin`。本地 `tests/macro/macro-parity.test.ts` 对照 `scripts/ai-train/macro/{actions,obs,model}.ts` 核对 179 动作掩码完全一致、1,092 维观测与合法 logits 误差小于 `1e-5` 及 Top-1/Top-3 决策一致。
+
 ## 性能门禁与渲染实测
 
 性能回归防护分两层，源码在 `scripts/perf/perf-sim.ts`、`scripts/build/size-check.ts` 与 `scripts/perf/perf-render.ts`，产物均写入已忽略的 `artifacts/` 不提交仓库。

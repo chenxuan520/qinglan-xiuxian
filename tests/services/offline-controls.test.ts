@@ -177,6 +177,8 @@ test('清除离线缓存同时删除所有版本超强资源，设备解锁和�
     const before = [...h.saved];
     h.names.add('qinglan-strong-ai-v1');
     h.names.add('qinglan-strong-ai-v2');
+    h.names.add('qinglan-macro-ai-v1');
+    h.names.add('qinglan-macro-ai-v2');
     h.names.add('another-cache');
     h.api.initOffline();
     await h.api.checkOffline();

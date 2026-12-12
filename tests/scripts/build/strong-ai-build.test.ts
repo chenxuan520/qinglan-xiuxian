@@ -36,4 +36,7 @@ test('Cloudflare 构建显式启用，并在视频恢复后、上传前恢复权
     scripts['deploy:cloudflare'],
     /restore-promo-video\.ts && node --experimental-strip-types scripts\/assets\/restore-ai-weights\.ts && wrangler pages deploy/,
   );
+  const workflows = readFileSync('.github/workflows/cloudflare.yml', 'utf8');
+  assert.match(workflows, /QINGLAN_AI_WEIGHTS_URL/);
+  assert.match(workflows, /QINGLAN_MACRO_AI_WEIGHTS_URL/);
 });
