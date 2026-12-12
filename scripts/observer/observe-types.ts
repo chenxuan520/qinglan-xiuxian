@@ -62,7 +62,15 @@ export interface MetricRule extends Omit<Metric, 'value' | 'sampleSize'> {
 export interface SourceSpec {
   id: string;
   title: string;
-  kind: 'balance' | 'performance' | 'weapons' | 'autoplay' | 'telemetry' | 'github' | 'json';
+  kind:
+    | 'balance'
+    | 'performance'
+    | 'weapons'
+    | 'autoplay'
+    | 'macro'
+    | 'telemetry'
+    | 'github'
+    | 'json';
   url?: string;
   maxAgeHours: number;
   timeoutMs?: number;

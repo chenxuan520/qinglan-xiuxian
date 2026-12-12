@@ -29,6 +29,7 @@
     "balance:passives": "node --experimental-strip-types scripts/balance/passive-balance.ts",
     "balance:weapons": "node --experimental-strip-types scripts/weapon-benchmark/weapon-benchmark.ts",
     "balance:autoplay": "node --experimental-strip-types scripts/balance/autoplay-balance.ts",
+    "balance:macro": "node --experimental-strip-types scripts/macro-benchmark/macro-benchmark.ts",
     "balance:training": "node --experimental-strip-types scripts/balance/training-balance.ts",
     "balance:realms": "node --experimental-strip-types scripts/balance/realm-balance.ts",
     "balance:gate": "node --experimental-strip-types scripts/balance/balance-gate.ts",

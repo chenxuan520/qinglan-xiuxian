@@ -46,7 +46,7 @@ test('单测只在独立门禁运行，保留PR和分支/版本标签触发及�
   assert.match(source, /if: always\(\)/);
 });
 
-test('Pages保留五类报告并从独立性能artifact恢复，二进制与平衡门禁未遗漏', () => {
+test('Pages保留六类报告并从独立性能artifact恢复，二进制与平衡门禁未遗漏', () => {
   const source = read('pages.yml');
   assert.doesNotMatch(source, /MONITOR_LOCAL_CHECKS/);
   for (const script of [
@@ -54,6 +54,7 @@ test('Pages保留五类报告并从独立性能artifact恢复，二进制与平�
     'perf/restore-monitor-performance',
     'weapon-benchmark/restore-weapon-report',
     'perf/restore-autoplay-report',
+    'macro-benchmark/restore-macro-report',
     'observer/restore-observer-report',
   ])
     assert.ok(source.includes(`scripts/${script}.ts`), script);
@@ -71,16 +72,22 @@ test('所有Pages日报发布保留公开巡检结果，sparse工具同时包含
     'balance',
     'weapon-benchmark',
     'autoplay-balance',
+    'macro-benchmark',
     'balance-import',
   ]) {
     const source = read(`${name}.yml`);
+    assert.match(source, /scripts\/macro-benchmark\/restore-macro-report\.ts/);
     assert.match(source, /scripts\/observer\/restore-observer-report\.ts/);
     assert.ok(
       source.indexOf('scripts/observer/restore-observer-report.ts') <
         source.indexOf('actions/upload-pages-artifact@'),
     );
-    if (source.includes('sparse-checkout:'))
+    if (name !== 'pages')
+      assert.match(source, /ref: \$\{\{ steps\.game\.outputs\.sha \}\}\n\s+fetch-depth: 0/);
+    if (source.includes('sparse-checkout:')) {
       assert.match(source, /src\/services\/observer-report\.ts/);
+      assert.match(source, /src\/services\/macro-report\.ts/);
+    }
   }
   const source = read('observer-report.yml');
   assert.match(
@@ -95,7 +102,7 @@ test('所有Pages日报发布保留公开巡检结果，sparse工具同时包含
   assert.equal(source.match(/continue-on-error: true/g)?.length, 2);
   assert.match(source, /group: pages\s+cancel-in-progress: false/);
   assert.match(source, /--workflow pages.yml --branch master --status success/);
-  assert.match(source, /ref: \$\{\{ steps.game.outputs.sha \}\}/);
+  assert.match(source, /ref: \$\{\{ steps\.game\.outputs\.sha \}\}\n\s+fetch-depth: 0/);
   assert.ok(source.indexOf('npm run build --') < source.indexOf('path: artifacts/report-tools'));
   // 平衡报告刷新按模块所在仓库校验dist路径，须使用已部署游戏工作树中的工具。
   assert.match(
@@ -110,6 +117,7 @@ test('所有Pages日报发布保留公开巡检结果，sparse工具同时包含
     'perf/restore-monitor-performance',
     'weapon-benchmark/restore-weapon-report',
     'perf/restore-autoplay-report',
+    'macro-benchmark/restore-macro-report',
     'observer/restore-observer-report',
   ])
     assert.ok(source.includes(`artifacts/report-tools/scripts/${script}.ts`));
@@ -198,6 +206,7 @@ test('所有 Pages 发布链的部署步骤在瞬时失败时自动重试两次'
     'autoplay-balance.yml',
     'balance-import.yml',
     'balance.yml',
+    'macro-benchmark.yml',
     'observer-report.yml',
     'pages.yml',
     'weapon-benchmark.yml',

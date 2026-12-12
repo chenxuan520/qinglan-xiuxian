@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { AUTOPLAY_BUILDS as ALL_AUTOPLAY_BUILDS } from '../../src/battle/autoplay-build.ts';
+import { AUTOPLAY_BUILDS } from '../../src/battle/autoplay-build.ts';
+import { STRONG_AI_WEIGHTS } from '../../src/battle/strong-ai-weights.ts';
+import type { StrongWeights } from '../../src/battle/neural-weights.ts';
 import { ROOT_STARTERS, STAGES } from '../../src/core/data.ts';
 import { caseKey } from '../../scripts/balance/balance-policy.ts';
 import { simulateCampaign, type CampaignSample } from '../../scripts/balance/balance-simulation.ts';
@@ -16,6 +18,8 @@ import {
   writeAutoplayReport,
 } from '../../scripts/balance/autoplay-balance.ts';
 import {
+  AUTOPLAY_CURRENT_PLANNED,
+  AUTOPLAY_LEGACY_PLANNED,
   AUTOPLAY_REPORT_MODES,
   autoplayInterval,
   validAutoplayReport,
@@ -27,8 +31,18 @@ import {
   eligibleAutoplayRun,
 } from '../../scripts/perf/restore-autoplay-report.ts';
 
-// 既有日报只比较五种普通规则策略；超强依赖另行加载的冻结参数。
-const AUTOPLAY_BUILDS = ALL_AUTOPLAY_BUILDS.filter((mode) => mode.id !== 'strong');
+function synthStrongWeights(): StrongWeights {
+  return {
+    movement: Float32Array.from(
+      { length: STRONG_AI_WEIGHTS.step1Count },
+      (_, i) => Math.sin(i * 0.71) * 0.02,
+    ),
+    choice: Float32Array.from(
+      { length: STRONG_AI_WEIGHTS.step2Count },
+      (_, i) => Math.cos(i * 0.43) * 0.02,
+    ),
+  };
+}
 function report(): AutoplayReport {
   return {
     schemaVersion: 1,
@@ -39,8 +53,8 @@ function report(): AutoplayReport {
     runId: 123,
     dirty: false,
     elapsedSeconds: 102,
-    planned: 200,
-    returned: 200,
+    planned: AUTOPLAY_CURRENT_PLANNED,
+    returned: AUTOPLAY_CURRENT_PLANNED,
     error: null,
     rows: AUTOPLAY_REPORT_MODES.map((m) => ({
       mode: m.id,
@@ -50,6 +64,15 @@ function report(): AutoplayReport {
       regressed: 0,
       stageClears: [40, 38, 34, 29, 24, 17],
     })),
+  };
+}
+function legacyReport(): AutoplayReport {
+  const base = report();
+  return {
+    ...base,
+    planned: AUTOPLAY_LEGACY_PLANNED,
+    returned: AUTOPLAY_LEGACY_PLANNED,
+    rows: base.rows.slice(0, 5),
   };
 }
 test('独立模式测试固定40配对开局，不扩充现有840矩阵', () => {
@@ -102,6 +125,9 @@ test('真实默认走法一致，报告覆盖胜败样本；漏关、重复、�
   const c = autoplayCases()[0];
   const actual = simulateCampaign(c, 6);
   assert.deepEqual(simulateCampaign(c, 6, autoplayBuild('default')), actual);
+  const strongSample = simulateCampaign(c, 6, autoplayBuild('strong'), synthStrongWeights());
+  assert.equal(strongSample.key, caseKey(c));
+  assert.equal(strongSample.ads.supplies + strongSample.ads.borrow + strongSample.ads.revive, 0);
   checkAutoplayResults(
     AUTOPLAY_BUILDS.map((m) => ({ mode: m.id, rows: [structuredClone(actual)] })),
     [c],
@@ -158,11 +184,19 @@ test('配对统计按身份而非返回顺序，正确区分多过和少过', ()
   assert.equal(autoplayInterval(0, 40)[0], 0);
   assert.equal(autoplayInterval(40, 40)[1], 1);
 });
-test('公开摘要拒绝漏样本、伪配对、重复模式、非法数值和逐关倒流', () => {
+test('公开摘要拒绝漏样本、伪配对、重复模式、非法数值和逐关倒流，兼容旧200样本报告', () => {
   assert.equal(validAutoplayReport(report()), true);
+  assert.equal(validAutoplayReport(legacyReport()), true);
   for (const mutate of [
     (r: AutoplayReport) => {
-      r.returned = 199;
+      r.returned = 239;
+    },
+    (r: AutoplayReport) => {
+      r.rows.pop();
+    },
+    (r: AutoplayReport) => {
+      r.planned = 200;
+      r.returned = 200;
     },
     (r: AutoplayReport) => {
       r.rows[1].mode = 'default';
@@ -232,13 +266,16 @@ test('日报恢复只接受正式master完整或失败报告，校验来源并�
   const dir = mkdtempSync(join(tmpdir(), 'qinglan-autoplay-test-'));
   try {
     writeAutoplayReport(dir, report(), '测试');
-    assert.equal(checkDailyAutoplayReport(dir, report().commit, 123).state, 'complete');
+    assert.equal(checkDailyAutoplayReport(dir, report().commit, 123, true).state, 'complete');
     assert.throws(() => checkDailyAutoplayReport(dir, 'c'.repeat(40), 123));
     assert.throws(() => checkDailyAutoplayReport(dir, report().commit, 124));
+    writeAutoplayReport(dir, legacyReport(), '旧版兼容');
+    assert.equal(checkDailyAutoplayReport(dir, report().commit, 123).planned, 200);
+    assert.throws(() => checkDailyAutoplayReport(dir, report().commit, 123, true));
     writeAutoplayReport(dir, { ...report(), dirty: true }, '测试');
     assert.throws(() => checkDailyAutoplayReport(dir));
     writeAutoplayReport(dir, { ...report(), state: 'failed', rows: [], error: '模拟失败' }, '失败');
-    assert.equal(checkDailyAutoplayReport(dir).state, 'failed');
+    assert.equal(checkDailyAutoplayReport(dir, undefined, undefined, true).state, 'failed');
     unlinkSync(join(dir, 'summary.md'));
     assert.throws(() => checkDailyAutoplayReport(dir));
   } finally {
@@ -250,17 +287,22 @@ test('监控展示中文、通过数、折叠口径、旧报告与失败提示�
   assert.equal(validAutoplayReport(data), true);
   const before = structuredClone(data);
   const html = autoplayMonitorHTML(data, Date.parse('2026-10-15T05:00:00Z'));
+  assert.match(html, /六种倾向各40次/);
   assert.match(html, /用时 1234\.6 秒/);
   assert.match(html, /840\/10080矩阵维度/);
   assert.doesNotMatch(html, /\d,\d{3}/);
   assert.deepEqual(data, before);
   assert.match(html, /默认路线/);
   assert.match(html, /极致进攻/);
+  assert.match(html, /超强策略/);
   assert.match(html, /42\.5%/);
   assert.match(html, /17 \/ 40/);
   assert.match(html, /玄冰镜＋白骨髅/);
   assert.match(html, /<details>/);
   assert.doesNotMatch(html, /<details open|超过36小时/);
+  const legacyHtml = autoplayMonitorHTML(legacyReport(), Date.parse('2026-10-15T05:00:00Z'));
+  assert.match(legacyHtml, /五种倾向各40次/);
+  assert.doesNotMatch(legacyHtml, /超强策略/);
   assert.match(autoplayMonitorHTML(report(), Date.parse('2026-10-18T05:00:00Z')), /超过36小时/);
   const failed = autoplayMonitorHTML({
     ...report(),
@@ -272,14 +314,28 @@ test('监控展示中文、通过数、折叠口径、旧报告与失败提示�
   assert.match(failed, /&lt;img/);
   assert.doesNotMatch(failed, /<img|<table/);
 });
-test('四种Pages发布链都保留独立倾向报告，日报定时且不乘入原矩阵', () => {
-  for (const file of ['pages', 'balance', 'weapon-benchmark', 'autoplay-balance']) {
+test('所有Pages发布链都保留独立倾向报告，日报定时且恢复战斗权重', () => {
+  for (const file of [
+    'pages',
+    'balance',
+    'balance-import',
+    'weapon-benchmark',
+    'autoplay-balance',
+    'observer-report',
+    'macro-benchmark',
+  ]) {
     const yaml = readFileSync(`.github/workflows/${file}.yml`, 'utf8');
     assert.match(yaml, /restore-autoplay-report\.ts/);
-    if (file !== 'pages') assert.match(yaml, /src\/battle\/autoplay-report\.ts/);
+    assert.match(yaml, /restore-macro-report\.ts/);
+    if (yaml.includes('sparse-checkout:')) {
+      assert.match(yaml, /src\/battle\/autoplay-report\.ts/);
+      assert.match(yaml, /src\/services\/macro-report\.ts/);
+    }
   }
   const yaml = readFileSync('.github/workflows/autoplay-balance.yml', 'utf8');
   assert.match(yaml, /cron: '0 4 \* \* \*'/);
+  assert.match(yaml, /restore-ai-weights\.ts --only-battle/);
+  assert.match(yaml, /QINGLAN_AI_WEIGHTS_FILE:/);
   assert.match(yaml, /npm run balance:autoplay/);
   assert.doesNotMatch(yaml, /balance:gate:full|balance:ci/);
   assert.match(yaml, /state|report-id/);

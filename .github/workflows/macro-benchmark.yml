@@ -1,0 +1,245 @@
+name: Macro AI benchmark
+
+on:
+  schedule:
+    # 每天北京时间12:00；GitHub可能排队延迟。
+    - cron: '0 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: macro-benchmark-${{ github.repository }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  shards:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Restore frozen battle and macro AI weights
+        env:
+          QINGLAN_AI_WEIGHTS_URL: ${{ vars.QINGLAN_AI_WEIGHTS_URL }}
+          QINGLAN_MACRO_AI_WEIGHTS_URL: ${{ vars.QINGLAN_MACRO_AI_WEIGHTS_URL }}
+        run: node --experimental-strip-types scripts/assets/restore-ai-weights.ts artifacts/macro-weights
+      - name: Run macro AI benchmark shard
+        env:
+          QINGLAN_AI_WEIGHTS_FILE: artifacts/macro-weights/ai/weights-v1.bin
+          QINGLAN_MACRO_AI_WEIGHTS_FILE: artifacts/macro-weights/ai/macro-v1.bin
+        run: >-
+          node --experimental-strip-types scripts/macro-benchmark/macro-benchmark.ts
+          --shard ${{ matrix.shard }}/16
+          --out artifacts/macro-shard-${{ matrix.shard }}
+      - name: Preserve macro shard output
+        if: always() && !cancelled()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macro-raw-${{ matrix.shard }}
+          path: artifacts/macro-shard-${{ matrix.shard }}/shard-${{ matrix.shard }}.json
+          if-no-files-found: ignore
+          overwrite: true
+          retention-days: 14
+
+  benchmark:
+    needs: shards
+    if: always() && !cancelled()
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      report-id: ${{ steps.report.outputs.artifact-id }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Download raw shards from this run
+        if: always() && !cancelled()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT_RUN: ${{ github.run_id }}
+          REPOSITORY: ${{ github.repository }}
+        run: >-
+          gh run download "$REPORT_RUN" --repo "$REPOSITORY"
+          --pattern 'macro-raw-*' --dir artifacts/macro-shards
+      - name: Merge macro AI benchmark shards
+        if: always() && !cancelled()
+        env:
+          GITHUB_RUN_ID: ${{ github.run_id }}
+        run: |
+          mkdir -p artifacts/macro-shards
+          node --experimental-strip-types scripts/macro-benchmark/macro-benchmark.ts --merge artifacts/macro-shards --shard-count 16 --out artifacts/macro-benchmark
+      - name: Publish readable summary
+        if: always() && !cancelled()
+        run: |
+          if [ -f artifacts/macro-benchmark/summary.md ]; then
+            cat artifacts/macro-benchmark/summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Preserve public report even on evaluation failure
+        if: always() && !cancelled()
+        id: report
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: macro-daily-report
+          path: |
+            artifacts/macro-benchmark/summary.json
+            artifacts/macro-benchmark/summary.md
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 90
+
+  publish-report:
+    needs: benchmark
+    if: always() && !cancelled() && needs.benchmark.result != 'cancelled' && needs.benchmark.outputs.report-id != '' && github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment-retry.outputs.page_url || steps.deployment-retry-2.outputs.page_url }}monitor/#macro-title
+    steps:
+      # 日报发布只重建已经通过游戏发布检查的提交。
+      - name: Select latest deployed game
+        id: game
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          game_sha=$(gh run list --repo "$REPOSITORY" --workflow pages.yml --branch master --status success --limit 1 --json headSha --jq '.[0].headSha')
+          test -n "$game_sha"
+          echo "sha=$game_sha" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ steps.game.outputs.sha }}
+          fetch-depth: 0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
+      - name: Configure Pages
+        id: pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+      - name: Build deployed game
+        env:
+          BASE_PATH: ${{ steps.pages.outputs.base_path }}
+        run: npm run build -- --base "$BASE_PATH/"
+      - name: Check complete production build size
+        run: node --experimental-strip-types scripts/build/size-check.ts --dir dist
+      - name: Preserve latest balance report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types scripts/balance/restore-balance-report.ts
+      - name: Include this macro report
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPORT_RUN: ${{ github.run_id }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          gh run download "$REPORT_RUN" --repo "$REPOSITORY" --name macro-daily-report --dir dist/macro-report
+      - name: Checkout current report validation tools after building the game
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: artifacts/report-tools
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            package.json
+            scripts/weapon-benchmark/restore-weapon-report.ts
+            scripts/macro-benchmark/restore-macro-report.ts
+            scripts/perf/restore-autoplay-report.ts
+            scripts/observer/restore-observer-report.ts
+            src/services/observer-report.ts
+            src/services/macro-report.ts
+            src/battle/autoplay-report.ts
+            src/battle/strong-ai-weights.ts
+            src/macro/macro-ai-weights.ts
+            scripts/perf/restore-monitor-performance.ts
+            src/services/monitor-performance.ts
+            scripts/build/ci-artifacts.ts
+            src/services/weapon-report.ts
+            src/core/data.ts
+      - name: Preserve performance summaries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types artifacts/report-tools/scripts/perf/restore-monitor-performance.ts
+      - name: Validate current report without changing the built game
+        env:
+          REPORT_RUN: ${{ github.run_id }}
+          REPORT_COMMIT: ${{ github.sha }}
+        run: node --experimental-strip-types artifacts/report-tools/scripts/macro-benchmark/restore-macro-report.ts --check dist/macro-report
+      - name: Preserve latest weapon report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types artifacts/report-tools/scripts/weapon-benchmark/restore-weapon-report.ts
+      - name: Preserve latest autoplay comparison
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types artifacts/report-tools/scripts/perf/restore-autoplay-report.ts
+      - name: Preserve latest observer report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types artifacts/report-tools/scripts/observer/restore-observer-report.ts
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: dist
+      - name: Wait for Pages artifact visibility
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          err=""
+          for attempt in $(seq 1 24); do
+            visible=$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?name=github-pages" --jq '[.artifacts[] | select(.name == "github-pages")] | length' 2>/tmp/gh-pages-visibility.err || echo 0)
+            if [ "$visible" -ge 1 ]; then exit 0; fi
+            err=$(cat /tmp/gh-pages-visibility.err 2>/dev/null || true)
+            sleep 5
+          done
+          echo "github-pages artifact not visible after 120 seconds" >&2
+          [ -z "$err" ] || echo "$err" >&2
+          exit 1
+      # GitHub Pages 的产物元数据偶发瞬时失败，间隔重试两次再判定失败。
+      - name: Deploy
+        id: deployment
+        continue-on-error: true
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Wait before retrying deploy
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 15
+      - name: Retry deploy after transient failure
+        id: deployment-retry
+        if: steps.deployment.outcome == 'failure'
+        continue-on-error: true
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - name: Wait before retrying deploy again
+        if: steps.deployment-retry.outcome == 'failure'
+        run: sleep 30
+      - name: Retry deploy again after transient failure
+        id: deployment-retry-2
+        if: steps.deployment-retry.outcome == 'failure'
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

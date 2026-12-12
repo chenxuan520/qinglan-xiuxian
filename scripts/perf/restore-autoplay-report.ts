@@ -5,7 +5,11 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { newestArtifacts } from '../build/ci-artifacts.ts';
-import { validAutoplayReport } from '../../src/battle/autoplay-report.ts';
+import {
+  AUTOPLAY_CURRENT_PLANNED,
+  AUTOPLAY_REPORT_MODES,
+  validAutoplayReport,
+} from '../../src/battle/autoplay-report.ts';
 
 export const AUTOPLAY_PUBLIC_FILES = ['summary.json', 'summary.md'];
 export function eligibleAutoplayRun(
@@ -28,10 +32,22 @@ export function eligibleAutoplayRun(
     ['schedule', 'workflow_dispatch'].includes(run.event)
   );
 }
-export function checkDailyAutoplayReport(directory: string, commit?: string, runId?: number) {
+export function checkDailyAutoplayReport(
+  directory: string,
+  commit?: string,
+  runId?: number,
+  requireCurrent = false,
+) {
   const report = JSON.parse(readFileSync(join(directory, 'summary.json'), 'utf8'));
   assert.ok(validAutoplayReport(report), '倾向对照摘要损坏');
   assert.equal(report.dirty, false, '正式日报不能来自未提交版本');
+  if (requireCurrent) {
+    assert.equal(report.planned, AUTOPLAY_CURRENT_PLANNED, '当前倾向对照须包含全部六种模式');
+    assert.ok(
+      report.state === 'failed' || report.rows.length === AUTOPLAY_REPORT_MODES.length,
+      '倾向对照缺少超强策略数据',
+    );
+  }
   if (commit) assert.equal(report.commit, commit, '日报提交与Actions不符');
   if (runId) assert.equal(report.runId, runId, '日报运行编号与Actions不符');
   for (const file of AUTOPLAY_PUBLIC_FILES)
@@ -93,6 +109,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
       process.argv[3],
       process.env.REPORT_COMMIT,
       Number(process.env.REPORT_RUN) || undefined,
+      true,
     );
   else restoreAutoplayReport(repository);
 }

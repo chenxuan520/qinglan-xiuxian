@@ -59,6 +59,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node --experimental-strip-types scripts/perf/restore-autoplay-report.ts
+      - name: Keep latest macro AI benchmark report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types scripts/macro-benchmark/restore-macro-report.ts
       - name: Preserve latest observer report
         env:
           GH_TOKEN: ${{ github.token }}

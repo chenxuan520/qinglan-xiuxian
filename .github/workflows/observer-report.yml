@@ -80,6 +80,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node --experimental-strip-types artifacts/report-tools/scripts/perf/restore-autoplay-report.ts
+      - name: Preserve latest macro benchmark report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types artifacts/report-tools/scripts/macro-benchmark/restore-macro-report.ts
       - name: Preserve latest observer report
         env:
           GH_TOKEN: ${{ github.token }}

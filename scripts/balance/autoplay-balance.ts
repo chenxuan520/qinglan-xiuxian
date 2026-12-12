@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -16,6 +16,7 @@ import { runCases } from './balance-gate.ts';
 import { verifyCoverage } from './balance-metrics.ts';
 import type { CampaignSample } from './balance-simulation.ts';
 import {
+  AUTOPLAY_CURRENT_PLANNED,
   AUTOPLAY_REPORT_MODES as AUTOPLAY_BUILDS,
   autoplayInterval,
   validAutoplayReport,
@@ -122,6 +123,22 @@ export function summarizeAutoplay(groups: AutoplayModeResult[], cases = autoplay
     };
   });
 }
+export function resolveBattleWeightsPath(
+  root = repository,
+  env: Record<string, string | undefined> = process.env,
+): string {
+  const configured = env.QINGLAN_AI_WEIGHTS_FILE?.trim();
+  const candidate = configured
+    ? resolve(root, configured)
+    : join(root, 'artifacts/ai-train/ai-weights-v1.bin');
+  if (!existsSync(candidate)) {
+    throw new Error(
+      `缺少超强策略战斗权重：${candidate}（请设置 QINGLAN_AI_WEIGHTS_FILE 或先运行 scripts/assets/restore-ai-weights.ts --only-battle）`,
+    );
+  }
+  return candidate;
+}
+
 export function autoplaySummary(
   groups: AutoplayModeResult[],
   elapsed: number,
@@ -132,10 +149,10 @@ export function autoplaySummary(
   return [
     '# 自动历练培养倾向独立小测试',
     '',
-    `五种倾向各${cases.length}条，共${cases.length * AUTOPLAY_BUILDS.length}条；实跑${elapsed.toFixed(1)}秒。`,
+    `六种倾向各${cases.length}条，共${cases.length * AUTOPLAY_BUILDS.length}条；实跑${elapsed.toFixed(1)}秒。`,
     '固定双灵根、兼修、手机场地、初入仙途；无广告、药物、根基、炼器或宗门辅助。',
     '同一批开局配对比较：十种入门本命均匀轮换，每种四个种子；从第一关连续闯前六关，失败即停。',
-    `指定法宝固定为${AUTOPLAY_CUSTOM_TARGETS.map((id) => treasure(id).name).join('＋')}，该项只代表这组目标。`,
+    `指定法宝固定为${AUTOPLAY_CUSTOM_TARGETS.map((id) => treasure(id).name).join('＋')}，该项只代表这组目标；「超强策略」仅使用冻结的战斗走位与选技权重，不涉及宏观决策。`,
     '',
     '| 培养倾向 | 通过/样本 | 前六关连通率 | 95%区间 | 比默认多过/少过的配对 |',
     '| --- | --- | --- | --- | --- |',
@@ -196,11 +213,14 @@ export async function runAutoplayBalance() {
     dirty,
     runId,
     elapsedSeconds: (performance.now() - started) / 1000,
-    planned: 200 as const,
+    planned: AUTOPLAY_CURRENT_PLANNED,
     returned,
   });
-  console.log(`独立培养倾向测试：40个配对开局 × 5种倾向，固定2 worker。\n原始记录：${directory}`);
+  console.log(
+    `独立培养倾向测试：${cases.length}个配对开局 × ${AUTOPLAY_BUILDS.length}种倾向，固定2 worker。\n原始记录：${directory}`,
+  );
   try {
+    const battleWeightsPath = resolveBattleWeightsPath();
     for (const mode of AUTOPLAY_BUILDS) {
       const result = await runCases(
         cases,
@@ -209,6 +229,7 @@ export async function runAutoplayBalance() {
         mode.name,
         AUTOPLAY_STAGE_COUNT,
         autoplayBuild(mode.id),
+        mode.id === 'strong' ? battleWeightsPath : undefined,
       );
       writeFileSync(join(directory, `${mode.id}.json`), JSON.stringify(result));
       returned += result.results.length;
@@ -241,7 +262,7 @@ export async function runAutoplayBalance() {
     writeAutoplayReport(
       out,
       { ...meta(), state: 'failed', error: message, rows: [] },
-      `# 培养倾向小测试失败\n\n${message}\n\n已返回 ${returned}/200 条；源提交 ${commit}。`,
+      `# 培养倾向小测试失败\n\n${message}\n\n已返回 ${returned}/${AUTOPLAY_CURRENT_PLANNED} 条；源提交 ${commit}。`,
     );
     throw error;
   }

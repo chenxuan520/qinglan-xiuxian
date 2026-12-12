@@ -23,6 +23,13 @@
       "maxAgeHours": 48
     },
     {
+      "id": "macro",
+      "title": "超级 AI 托管测评",
+      "kind": "macro",
+      "url": "https://chenxuan520.github.io/qinglan-xiuxian/macro-report/summary.json",
+      "maxAgeHours": 48
+    },
+    {
       "id": "performance",
       "title": "构建与性能报告",
       "kind": "performance",
@@ -72,6 +79,18 @@
         "path": ".github/workflows/autoplay-balance.yml",
         "branch": "master",
         "maxRunHours": 1
+      }
+    },
+    {
+      "id": "macro-task",
+      "title": "超级 AI 托管后台任务",
+      "kind": "github",
+      "maxAgeHours": 48,
+      "workflow": {
+        "repository": "chenxuan520/qinglan-xiuxian",
+        "path": ".github/workflows/macro-benchmark.yml",
+        "branch": "master",
+        "maxRunHours": 3
       }
     }
   ],

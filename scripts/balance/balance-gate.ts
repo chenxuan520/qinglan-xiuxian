@@ -103,6 +103,7 @@ export async function runCases(
   label: string,
   stageCount = 7,
   autoplayBuild?: AutoplayBuild,
+  strongWeightsPath?: string,
 ) {
   if (!Number.isInteger(stageCount) || stageCount < 1 || stageCount > 7)
     throw new Error('模拟关卡数必须为 1–7');
@@ -129,7 +130,14 @@ export async function runCases(
           new Promise<void>((complete, reject) => {
             const worker = new Worker(new URL('./balance-worker.ts', import.meta.url), {
               // 空批次兼容历史模拟器；实际样本由空闲 worker 逐条领取。
-              workerData: { root, cases: [], farms: false, stageCount, autoplayBuild },
+              workerData: {
+                root,
+                cases: [],
+                farms: false,
+                stageCount,
+                autoplayBuild,
+                strongWeightsPath,
+              },
               execArgv: ['--experimental-strip-types'],
             });
             workers.push(worker);

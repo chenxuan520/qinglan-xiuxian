@@ -38,10 +38,16 @@ a {
 header,
 .section-heading {
   display: flex;
-  gap: 16px;
+  gap: 8px 16px;
   align-items: center;
   justify-content: space-between;
   flex-wrap: wrap;
+}
+.section-heading {
+  margin-bottom: 12px;
+}
+.section-heading h2 {
+  margin: 0;
 }
 header {
   margin-bottom: 24px;
@@ -211,6 +217,17 @@ td:first-child {
 .weapon-detail td:nth-child(11) {
   min-width: 110px;
   white-space: nowrap;
+}
+.nowrap-stats td {
+  white-space: nowrap;
+}
+details h3 {
+  margin: 18px 0 8px;
+  font-size: 15px;
+  color: #1f2b24;
+}
+details h3 + .table-wrap {
+  margin-top: 8px;
 }
 .chart {
   height: 300px;

@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { validMonitorData } from '../../src/services/monitor-protocol.ts';
 import { validPerformanceSnapshot } from '../../src/services/monitor-performance.ts';
 import { validAutoplayReport } from '../../src/battle/autoplay-report.ts';
+import { validMacroReport } from '../../src/services/macro-report.ts';
 import { validWeaponReport } from '../../src/services/weapon-report.ts';
 import type { Metric, Observation, Signal, SourceSpec } from './observe-types.ts';
 
@@ -147,16 +148,51 @@ export function normalizeSource(spec: SourceSpec, data: unknown, at: string): Ob
     }
     o.generatedAt = data.generatedAt;
     o.version = data.sourceHash;
-    o.comparisonKey = 'simulation/autoplay/paired-200';
+    o.comparisonKey = `simulation/autoplay/paired-${data.planned}`;
     if (data.state === 'failed') {
       o.status = 'failed';
-      add('report-failed', '自动历练对照未完成', `返回 ${data.returned}/200。`, true);
+      add('report-failed', '自动历练对照未完成', `返回 ${data.returned}/${data.planned}。`, true);
     } else
       for (const row of data.rows)
         metric(`mode-${row.mode}`, `${row.mode}模拟六关连通率`, row.won / row.samples, {
           sampleSize: row.samples,
           direction: 'lower',
         });
+  } else if (spec.kind === 'macro') {
+    if (!validMacroReport(data)) {
+      invalid();
+      return o;
+    }
+    o.generatedAt = data.generatedAt;
+    o.version = data.sourceHash;
+    o.comparisonKey = 'simulation/macro/daily-504';
+    if (data.state === 'failed') {
+      o.status = 'failed';
+      add(
+        'report-failed',
+        '超级 AI 仙途托管测评未完成',
+        `返回 ${data.returned}/${data.planned}。`,
+        true,
+      );
+    } else {
+      for (const mode of data.modes) {
+        metric(
+          `${mode.lifeMode}-trial`,
+          `${mode.lifeMode}七劫破关率`,
+          mode.trialCleared / mode.samples,
+          { sampleSize: mode.samples, direction: 'lower' },
+        );
+        metric(
+          `${mode.lifeMode}-six`,
+          `${mode.lifeMode}前六关连通率`,
+          mode.sixCleared / mode.samples,
+          {
+            sampleSize: mode.samples,
+            direction: 'lower',
+          },
+        );
+      }
+    }
   } else if (spec.kind === 'performance') {
     if (!validPerformanceSnapshot(data)) {
       invalid();

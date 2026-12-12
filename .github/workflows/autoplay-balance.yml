@@ -17,7 +17,7 @@ concurrency:
 jobs:
   benchmark:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     outputs:
       report-id: ${{ steps.report.outputs.artifact-id }}
     steps:
@@ -29,7 +29,13 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Restore frozen battle AI weights for strong autoplay comparison
+        env:
+          QINGLAN_AI_WEIGHTS_URL: ${{ vars.QINGLAN_AI_WEIGHTS_URL }}
+        run: node --experimental-strip-types scripts/assets/restore-ai-weights.ts --only-battle artifacts/autoplay-weights
       - name: Run standalone paired autoplay comparison
+        env:
+          QINGLAN_AI_WEIGHTS_FILE: artifacts/autoplay-weights/ai/weights-v1.bin
         run: npm run balance:autoplay
       - name: Publish readable summary
         if: always() && !cancelled()
@@ -113,10 +119,14 @@ jobs:
           sparse-checkout: |
             package.json
             scripts/weapon-benchmark/restore-weapon-report.ts
+            scripts/macro-benchmark/restore-macro-report.ts
             scripts/perf/restore-autoplay-report.ts
             scripts/observer/restore-observer-report.ts
             src/services/observer-report.ts
+            src/services/macro-report.ts
             src/battle/autoplay-report.ts
+            src/battle/strong-ai-weights.ts
+            src/macro/macro-ai-weights.ts
             scripts/perf/restore-monitor-performance.ts
             src/services/monitor-performance.ts
             scripts/build/ci-artifacts.ts
@@ -135,6 +145,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node --experimental-strip-types artifacts/report-tools/scripts/weapon-benchmark/restore-weapon-report.ts
+      - name: Preserve latest macro benchmark report
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node --experimental-strip-types artifacts/report-tools/scripts/macro-benchmark/restore-macro-report.ts
       - name: Preserve latest observer report
         env:
           GH_TOKEN: ${{ github.token }}

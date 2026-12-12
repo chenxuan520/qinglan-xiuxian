@@ -237,6 +237,7 @@ export function parseObserverConfig(raw: unknown): ObserverConfig {
       'performance',
       'weapons',
       'autoplay',
+      'macro',
       'telemetry',
       'github',
       'json',

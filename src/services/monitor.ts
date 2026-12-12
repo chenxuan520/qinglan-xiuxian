@@ -31,6 +31,7 @@ import {
 } from './monitor-view.ts';
 import './monitor.css';
 import { mountAutoplayMonitor } from './monitor-autoplay.ts';
+import { mountMacroMonitor } from './monitor-macro.ts';
 import { mountWeaponMonitor } from './monitor-weapons.ts';
 import { mountObserverMonitor } from './monitor-observer.ts';
 import { monitorDeadline } from './monitor-request.ts';
@@ -73,6 +74,7 @@ root.innerHTML = `<main>
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 mountWeaponMonitor(root);
 mountAutoplayMonitor(root);
+mountMacroMonitor(root);
 mountObserverMonitor(root);
 const charts: Chart[] = [];
 let liveController: AbortController | undefined;

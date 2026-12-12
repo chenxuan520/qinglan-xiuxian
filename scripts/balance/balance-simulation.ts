@@ -20,6 +20,8 @@ import {
 import { AD_SECONDS } from '../../src/ads/ad-rules.ts';
 import { autoplayChoice, autoplayInput } from '../../src/battle/autoplay.ts';
 import { validAutoplayBuild, type AutoplayBuild } from '../../src/battle/autoplay-build.ts';
+import { createStrongAutoplay } from '../../src/battle/neural-autoplay.ts';
+import type { StrongWeights } from '../../src/battle/neural-weights.ts';
 import {
   completeTribulation,
   enterImmortalGate,
@@ -140,25 +142,28 @@ export function initialSave(c: BalanceCase) {
 function viewport(g: Game, device: Device) {
   g.viewport = device === 'phone' ? battleViewport(390, 844) : battleViewport(1365, 900);
 }
+type StrongAiInstance = ReturnType<typeof createStrongAutoplay>;
 function trial(
   save: SaveData,
   source: Game | null,
   random: () => number,
   c: BalanceCase,
   ledger: Ledger,
+  strongAi: StrongAiInstance | null = null,
 ) {
   const age = save.age,
     cultivation = save.cultivation;
   const g = withRandom(random, () => Game.createTribulation(save, source));
   g.random = random;
   viewport(g, c.device);
+  strongAi?.reset();
   let frame = 0;
   while (frame < LIMITS.trialSeconds * 30 && g.state !== 'won') {
     if (g.state === 'lost') {
       if (!assisted(c) || !g.revive()) break;
       ledger.revive++;
     }
-    if (frame % 4 === 0) g.input = autoplayInput(g);
+    if (frame % 4 === 0) g.input = strongAi?.input(g) ?? autoplayInput(g);
     g.update(1 / 30);
     frame++;
   }
@@ -187,10 +192,16 @@ function supplies(save: SaveData, stones: number, iron: number, ledger: Ledger, 
     ledger.supplies++;
   }
 }
-function boundaries(save: SaveData, c: BalanceCase, ledger: Ledger, random: () => number) {
+function boundaries(
+  save: SaveData,
+  c: BalanceCase,
+  ledger: Ledger,
+  random: () => number,
+  strongAi: StrongAiInstance | null = null,
+) {
   for (let guard = 0; guard < LIMITS.preparationOperations; guard++) {
     if (tribulationDue(save)) {
-      trial(save, null, random, c, ledger);
+      trial(save, null, random, c, ledger, strongAi);
       continue;
     }
     if (lifespanInfo(save).remaining === 0) {
@@ -217,9 +228,10 @@ function roomForYears(
   c: BalanceCase,
   ledger: Ledger,
   random: () => number,
+  strongAi: StrongAiInstance | null = null,
 ) {
   for (let guard = 0; guard < LIMITS.preparationOperations; guard++) {
-    boundaries(save, c, ledger, random);
+    boundaries(save, c, ledger, random, strongAi);
     if (lifespanInfo(save).remaining > years + 1e-9) return true;
     if (Math.round(lifespanInfo(save).base * 0.3) <= years + 1e-9) return false;
     const age = save.age;
@@ -235,8 +247,9 @@ function prepare(
   c: BalanceCase,
   ledger: Ledger,
   random: () => number,
+  strongAi: StrongAiInstance | null = null,
 ) {
-  boundaries(save, c, ledger, random);
+  boundaries(save, c, ledger, random, strongAi);
   if (c.profile === 'ads-only' || c.profile === 'bare') return;
   if (c.profile === 'earned') {
     const startingAge = save.age,
@@ -311,10 +324,18 @@ function prepare(
   assert.ok(activeMedicines(save.medicine, save.age).length <= 3);
   assert.equal(save.spiritRoot, c.root);
 }
-function fight(save: SaveData, stage: number, attempt: number, c: BalanceCase, ledger: Ledger) {
+function fight(
+  save: SaveData,
+  stage: number,
+  attempt: number,
+  c: BalanceCase,
+  ledger: Ledger,
+  strongAi: StrongAiInstance | null = null,
+) {
   const random = seeded(c.seed * 104729 + attempt * 101 + stage * 15485863);
   let g = new Game(save, stage, c.difficulty, random);
   viewport(g, c.device);
+  strongAi?.reset();
   const entryStep = realmInfo(save.cultivation).step,
     cultivation = save.cultivation;
   const bosses: { enemy: Enemy; stage: number; at: number; deadAt: number | null }[] = [];
@@ -363,7 +384,7 @@ function fight(save: SaveData, stage: number, attempt: number, c: BalanceCase, l
       const snapshot = g.snapshot();
       save.tribulationReturn = snapshot;
       try {
-        trials.push(trial(save, g, random, c, ledger));
+        trials.push(trial(save, g, random, c, ledger, strongAi));
       } catch (error) {
         if (!(error instanceof BudgetStop)) throw error;
         stop = error.message;
@@ -382,6 +403,7 @@ function fight(save: SaveData, stage: number, attempt: number, c: BalanceCase, l
       g = restored;
       g.random = random;
       viewport(g, c.device);
+      strongAi?.reset();
       for (const b of bosses) {
         if (b.deadAt !== null) continue;
         const enemy = g.enemies.find((e) => e.id === b.enemy.id);
@@ -393,7 +415,7 @@ function fight(save: SaveData, stage: number, attempt: number, c: BalanceCase, l
     }
     for (let guard = 0; g.state === 'upgrade'; guard++) {
       assert.ok(guard < 200, '升级循环不能无止境');
-      const choice = autoplayChoice(g);
+      const choice = strongAi?.choice(g) ?? autoplayChoice(g);
       assert.ok(choice);
       if (choice.reroll) assert.ok(g.reroll());
       else assert.ok(g.choose(choice.index));
@@ -402,7 +424,7 @@ function fight(save: SaveData, stage: number, attempt: number, c: BalanceCase, l
     }
     if (g.state === 'won' || g.state === 'lost') continue;
     assert.equal(g.state, 'playing');
-    if (frame % 4 === 0) g.input = autoplayInput(g);
+    if (frame % 4 === 0) g.input = strongAi?.input(g) ?? autoplayInput(g);
     g.update(1 / 30);
     frame++;
     observeBossDeaths();
@@ -446,12 +468,18 @@ export function simulateCampaign(
   c: BalanceCase,
   stageCount = STAGES.length,
   autoplayBuild?: AutoplayBuild,
+  strongWeights?: StrongWeights,
 ): CampaignSample {
   assert.ok(Number.isInteger(stageCount) && stageCount >= 1 && stageCount <= STAGES.length);
   const save = initialSave(c);
+  let strongAi: StrongAiInstance | null = null;
   if (autoplayBuild !== undefined) {
     assert.ok(validAutoplayBuild(autoplayBuild), '培养倾向设置无效');
     save.autoplayBuild = structuredClone(autoplayBuild);
+    if (autoplayBuild.mode === 'strong') {
+      assert.ok(strongWeights, '超强策略模拟需要已校验的战斗权重');
+      strongAi = createStrongAutoplay(strongWeights);
+    }
   }
   const ledger: Ledger = { supplies: 0, borrow: 0, revive: 0, trials: [] };
   const battles: BattleSample[] = [];
@@ -461,13 +489,15 @@ export function simulateCampaign(
     for (let attempt = 1; attempt <= (c.profile === 'bare' ? 1 : LIMITS.attempts); attempt++) {
       const random = seeded(c.seed * 781 + save.runs * 101 + stage * 137);
       try {
-        withRandom(random, () => prepare(save, stage, c, ledger, random));
+        withRandom(random, () => prepare(save, stage, c, ledger, random, strongAi));
       } catch (error) {
         if (!(error instanceof BudgetStop)) throw error;
         stop = error.message;
         break;
       }
-      const row = withRandom(seeded(c.seed), () => fight(save, stage, attempt, c, ledger));
+      const row = withRandom(seeded(c.seed), () =>
+        fight(save, stage, attempt, c, ledger, strongAi),
+      );
       battles.push(row);
       assert.equal(save.spiritRoot, c.root);
       stop = row.state;
