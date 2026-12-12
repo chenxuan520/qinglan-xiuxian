@@ -297,8 +297,11 @@ export function simulateMacroCampaign(
   c: MacroCase,
   battleWeights: StrongWeights,
   macroWeights: MacroWeights,
+  prepareSave?: (save: SaveData) => void,
 ): MacroCampaignSample {
   const save = buildMacroInitialSave(c);
+  assert.equal(save.spiritRoot, c.root, '初始灵根不符');
+  prepareSave?.(save);
   const rng = seededRng(c.seed * 65537 + (c.lifeMode === 'extreme' ? 131 : 0));
   const battleAi = createStrongAutoplay(battleWeights);
   const macroAi = createMacroAiInstance(macroWeights);
@@ -369,11 +372,16 @@ export function simulateMacroCampaign(
   }
 
   assert.equal(
-    save.adUsage.revive + save.adUsage.lifespan + save.adUsage.supplies,
+    save.adUsage.revive + save.adUsage.lifespan + save.adUsage.supplies + save.adUsage.root,
     0,
     '超级 AI 仙途托管测评须全程零广告',
   );
-  assert.equal(save.spiritRoot, c.root);
+  const startRoot = SPIRIT_ROOTS.find((r) => r.id === c.root);
+  const finalRoot = SPIRIT_ROOTS.find((r) => r.id === save.spiritRoot);
+  assert.ok(
+    startRoot && finalRoot && finalRoot.rate >= startRoot.rate,
+    `终局灵根异常：${save.spiritRoot}`,
+  );
 
   return {
     key: c.key,

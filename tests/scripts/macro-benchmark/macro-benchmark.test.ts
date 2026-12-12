@@ -6,6 +6,12 @@ import { join } from 'node:path';
 import test from 'node:test';
 import { STRONG_AI_WEIGHTS } from '../../../src/battle/strong-ai-weights.ts';
 import type { StrongWeights } from '../../../src/battle/neural-weights.ts';
+import type { SaveData } from '../../../src/core/progress.ts';
+import {
+  ACT_FIGHT_BASE,
+  ACT_MED_SPECIAL,
+  SCALAR_ACTION_INDICES,
+} from '../../../src/macro/macro-actions.ts';
 import { MACRO_AI_WEIGHTS } from '../../../src/macro/macro-ai-weights.ts';
 import type { MacroWeights } from '../../../src/macro/macro-weights.ts';
 import { MACRO_ACTOR_COUNT } from '../../../src/macro/macro-actor.ts';
@@ -148,6 +154,57 @@ test('合成权重完整跑通普通与一命极限单局并严守零广告口�
     assert.ok(Number.isFinite(res.seconds) && res.seconds >= 0);
     if (res.trialCleared) assert.equal(res.sixCleared, true);
   }
+});
+
+test('局中经宏观测评流程服用补天丹提纯灵根后正常终局并仍按初始灵根归类，退化或非法灵根则拒收', () => {
+  const cases = macroBenchmarkCases();
+  const quadCase = cases.find((x) => x.key === 'extreme/quad/demonic/fire/phone/11929')!;
+  const biasStart = MACRO_ACTOR_COUNT - SCALAR_ACTION_INDICES.length;
+  const extremeWeights = new Float32Array(MACRO_ACTOR_COUNT);
+  extremeWeights[biasStart + SCALAR_ACTION_INDICES.indexOf(ACT_MED_SPECIAL)] = 50;
+  extremeWeights[biasStart + SCALAR_ACTION_INDICES.indexOf(ACT_FIGHT_BASE)] = 10;
+
+  let capturedSave: SaveData | undefined;
+  const sample = simulateMacroCampaign(
+    quadCase,
+    synthStrongWeights(),
+    { normal: new Float32Array(MACRO_ACTOR_COUNT), extreme: extremeWeights },
+    (save) => {
+      capturedSave = save;
+      save.medicine.bag.butian = 1;
+    },
+  );
+  assert.ok(capturedSave && ['dual', 'triple'].includes(capturedSave.spiritRoot));
+  assert.equal(capturedSave.medicine.bag.butian, 0);
+  assert.equal(
+    capturedSave.adUsage.revive +
+      capturedSave.adUsage.lifespan +
+      capturedSave.adUsage.supplies +
+      capturedSave.adUsage.root,
+    0,
+  );
+  assert.equal(sample.case.root, 'quad');
+  assert.ok(sample.battles >= 1);
+
+  const summary = summarizeMacroSamples(
+    cases.map((c, idx) => (c.key === quadCase.key ? sample : sampleFromCase(c, idx))),
+    cases,
+  );
+  assert.equal(summary[1].roots.find((r) => r.id === 'quad')!.samples, 36);
+
+  // 退化为更低资质灵根（如 quad -> none）须被终局断言拒绝
+  assert.throws(
+    () =>
+      simulateMacroCampaign(
+        quadCase,
+        synthStrongWeights(),
+        { normal: new Float32Array(MACRO_ACTOR_COUNT), extreme: extremeWeights },
+        (save) => {
+          save.spiritRoot = 'none';
+        },
+      ),
+    /终局灵根异常/,
+  );
 });
 
 test('分片划分覆盖全部504条无重复，合片拒绝缺片、重复、脏状态与异常分片', () => {
