@@ -11,10 +11,13 @@ import type {
   MacroCycleState,
   MacroHistoryEntry,
   MacroHostShell,
+  MacroJournalStorage,
   MacroPanelView,
   MacroPreparedStep,
   MacroRecommendationResult,
 } from './neural-macro.ts';
+
+export const MACRO_JOURNAL_KEY = 'qinglan-macro-journal-v1';
 
 type MacroModule = typeof import('./neural-macro.ts');
 
@@ -153,11 +156,26 @@ export class MacroAiClient {
     this.cachedRec = null;
   }
 
+  readJournal(): string | null {
+    try {
+      return this.storageFn().getItem(MACRO_JOURNAL_KEY);
+    } catch {
+      return null;
+    }
+  }
+
+  writeJournal(raw: string): void {
+    try {
+      this.storageFn().setItem(MACRO_JOURNAL_KEY, raw);
+    } catch {}
+  }
+
   resetSession(): void {
     this.cycle = this.module ? this.module.createMacroCycleState() : defaultCycleState();
     this.cachedRec = null;
     this.history = [];
     this.saveError = '';
+    this.writeJournal('');
   }
 
   recordBattleFinished(stage: number, won: boolean): void {
@@ -233,11 +251,9 @@ export class MacroAiClient {
       steps: this.hostingSteps,
       statusText: this.hosting
         ? last
-          ? `自动推演第 ${this.hostingSteps} 步 · ${last}`
-          : '正在自动推演下一步…'
-        : this.unlocked
-          ? '已解锁 · 查看参谋建议或一键全自动托管'
-          : 'AI 自主发育与出战 · 解锁「超强策略」后可用',
+          ? `第 ${this.hostingSteps} 步 · ${last}`
+          : '正在推演下一步…'
+        : '',
     };
   }
 
@@ -384,6 +400,7 @@ export class MacroAiClient {
       stopReason: this.stopReason,
       saveError: this.saveError,
       history: this.history,
+      storage: this as MacroJournalStorage,
       recommendation,
     };
   }
@@ -391,6 +408,23 @@ export class MacroAiClient {
   renderPanelBody(save: SaveData, hasPendingRun: boolean): string | null {
     if (!this.module) return null;
     return this.module.renderMacroAdvisorBody(this.panelView(save, hasPendingRun));
+  }
+
+  defeatAdvice(
+    save: SaveData,
+    stage: number,
+    difficulty: number,
+    onReady?: (html: string) => void,
+  ): string {
+    if (!this.unlocked) return '';
+    if (this.state === 'ready' && this.module)
+      return this.module.renderMacroDefeatAdvice(save, this.cycle, stage, difficulty);
+    if (onReady)
+      void this.preload(false).then((ok) => {
+        if (ok && this.module)
+          onReady(this.module.renderMacroDefeatAdvice(save, this.cycle, stage, difficulty));
+      });
+    return '';
   }
 
   runLoadedHostStep(shell: MacroHostShell, token: number): void {

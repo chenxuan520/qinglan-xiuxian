@@ -314,7 +314,7 @@ test('非法权重维度与动作描述覆盖、顾问面板渲染完整', () =>
   });
   assert.match(readyHtml, /data-action="macro-exec"/);
   assert.match(readyHtml, /data-action="macro-host-stop"/);
-  assert.match(readyHtml, /最近推演记录/);
+  assert.match(readyHtml, /AI 行动记录/);
 
   const clearedSave = structuredClone(save);
   clearedSave.completed.push(FINAL_TRIAL_STAGE);

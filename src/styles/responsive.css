@@ -1096,6 +1096,21 @@
     grid-template-columns: repeat(3, 44px);
     gap: 6px;
   }
+  .lobby-header .header-right:has(.macro-header-button) {
+    grid-template-columns: repeat(4, 44px);
+    gap: 4px;
+  }
+}
+@media (max-width: 375px) {
+  .lobby-header:has(.macro-header-button) {
+    padding-inline: 12px;
+    gap: 8px;
+  }
+  .lobby-header:has(.macro-header-button) .brand {
+    font-size: 19px;
+    letter-spacing: 2px;
+    gap: 7px;
+  }
 }
 @media (max-width: 650px), (pointer: coarse) {
   .lobby-header .auto-button {

@@ -1,6 +1,13 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { TOUR_STEPS, tourStep, tourPlacement } from '../../src/ui/interface-tour-model.ts';
+import {
+  ACTIVE_TOUR_STEPS,
+  MACRO_TOUR_STEP,
+  TOUR_STEPS,
+  tourPlacement,
+  tourStep,
+  withMacroTourStep,
+} from '../../src/ui/interface-tour-model.ts';
 
 test('竖屏导览指向可见的设置按钮，横屏与非战斗步骤保持原样', () => {
   for (let index = 0; index < TOUR_STEPS.length; index++) {
@@ -55,4 +62,18 @@ test('高亮与说明卡在四种视口的边角保持可见，有空位时不�
       assert.equal(overlap, 0);
     }
   }
+});
+
+test('官网启用宏观 AI 后首次导览紧接设置介绍顶栏问道参谋，且不含广告字样', () => {
+  assert.equal(ACTIVE_TOUR_STEPS.length, TOUR_STEPS.length);
+  const officialSteps = withMacroTourStep(MACRO_TOUR_STEP);
+  assert.equal(officialSteps.length, TOUR_STEPS.length + 1);
+  const settingsIdx = officialSteps.findIndex((s) => s.target === '[data-action="settings"]');
+  assert.equal(officialSteps[settingsIdx + 1], MACRO_TOUR_STEP);
+  assert.equal(officialSteps[settingsIdx + 1].scene, 'home');
+  assert.doesNotMatch(MACRO_TOUR_STEP.copy, /广告/);
+  assert.equal(tourStep(settingsIdx + 1, false, officialSteps), MACRO_TOUR_STEP);
+
+  const compactBattleIdx = officialSteps.findIndex((s) => s.target === '.combat-actions');
+  assert.equal(tourStep(compactBattleIdx, true, officialSteps).target, '[data-action="pause"]');
 });

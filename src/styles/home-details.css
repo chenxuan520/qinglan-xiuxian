@@ -214,21 +214,27 @@
 .immortal-home .resume-banner small {
   color: #4f6b5e;
 }
-.immortal-home .macro-ai-entry {
-  background: #e9f0db99;
-  border-color: #52725b55;
+.immortal-home #ui .round-button.macro-header-button.is-hosting {
+  color: #7a5812;
+  border-color: #9d7e32b8;
+  background: #f2e5bc88;
 }
-.immortal-home .macro-ai-entry.is-hosting {
+.immortal-home #ui .round-button.macro-header-button.is-hosting::after {
+  background: #c88b1b;
+  box-shadow: 0 0 0 2px #f4f6e5;
+}
+.immortal-home .macro-host-bar {
+  background: #e9f0dbcc;
   border-color: #9d7e32b8;
 }
-.immortal-home .macro-ai-entry .status-dot {
+.immortal-home .macro-host-bar .status-dot {
   background: #2d7a4f;
   box-shadow: 0 0 0 3px #2d7a4f26;
 }
-.immortal-home .macro-ai-entry-copy strong {
+.immortal-home .macro-host-bar-text strong {
   color: #315947;
 }
-.immortal-home :is(.macro-ai-entry-copy small, .macro-ai-entry-note) {
+.immortal-home .macro-host-bar-text span {
   color: #4f6b5e;
 }
 .immortal-home #ui .secondary-button.macro-stop-button {

@@ -10,8 +10,9 @@ import { settingsContent } from './settings-ui.ts';
 import { cultivationPanel } from '../content/cultivation-ui.ts';
 import { catalogPanel } from '../content/catalog-ui.ts';
 import { medicineContent } from '../items/medicine-ui.ts';
+import { STRONG_AI_ENABLED } from '../core/build-mode.ts';
 import { TREASURES, xpNeeded } from '../core/data.ts';
-import { TOUR_STEPS, tourStep, tourPlacement } from './interface-tour-model.ts';
+import { ACTIVE_TOUR_STEPS, tourStep, tourPlacement } from './interface-tour-model.ts';
 import { compactHud } from '../battle/compact-hud.ts';
 
 export let tourActive = false;
@@ -147,7 +148,20 @@ export function startInterfaceTour(
     document.body.className = 'tour-active';
     modal.innerHTML = '';
     modal.setAttribute('aria-hidden', 'true');
-    ui.innerHTML = lobbyView(sample, 0, 0, false, display, null, true, true, innerWidth < 650);
+    ui.innerHTML = lobbyView(
+      sample,
+      0,
+      0,
+      false,
+      display,
+      null,
+      true,
+      true,
+      innerWidth < 650,
+      STRONG_AI_ENABLED
+        ? { visible: true, hosting: false, extreme: false, steps: 0, statusText: '' }
+        : undefined,
+    );
     ui.scrollTop = 0;
     if (next === 'settings')
       panel(next, {
@@ -255,14 +269,15 @@ export function startInterfaceTour(
     });
     Object.assign(card.style, { left: `${box.card.x}px`, top: `${box.card.y}px` });
   }
+  const steps = ACTIVE_TOUR_STEPS;
   function show(next: number) {
-    index = Math.max(0, Math.min(TOUR_STEPS.length - 1, next));
+    index = Math.max(0, Math.min(steps.length - 1, next));
     const step = tourStep(index, compact);
     renderScene(step.scene);
     overlay.dataset.step = String(index);
     overlay.dataset.scene = step.scene;
     card.querySelector('.tour-progress')!.textContent =
-      `${step.chapter} · ${index + 1} / ${TOUR_STEPS.length} · 演练`;
+      `${step.chapter} · ${index + 1} / ${steps.length} · 演练`;
     card.querySelector('h2')!.textContent = step.title;
     card.querySelector('.tour-copy')!.textContent = step.copy;
     card.querySelector('.tour-tip')!.textContent =
@@ -275,10 +290,10 @@ export function startInterfaceTour(
         : '轻点任意位置继续；演练不改变真实进度。';
     navigation.querySelector<HTMLButtonElement>('[data-tour="previous"]')!.disabled = index === 0;
     navigation.querySelector('[data-tour="next"]')!.textContent =
-      index === TOUR_STEPS.length - 1 ? '完成导览 ✓' : '下一步 →';
-    card.querySelector('.tour-steps')!.innerHTML = TOUR_STEPS.map(
-      (_, i) => `<i${i <= index ? ' class="visited"' : ''}></i>`,
-    ).join('');
+      index === steps.length - 1 ? '完成导览 ✓' : '下一步 →';
+    card.querySelector('.tour-steps')!.innerHTML = steps
+      .map((_, i) => `<i${i <= index ? ' class="visited"' : ''}></i>`)
+      .join('');
     position(true);
     cancelAnimationFrame(layoutFrame);
     layoutFrame = requestAnimationFrame(() => position());
@@ -294,7 +309,7 @@ export function startInterfaceTour(
         dragged = false;
       } else if (control?.dataset.tour === 'exit') close();
       else if (control?.dataset.tour === 'previous') show(index - 1);
-      else if (index === TOUR_STEPS.length - 1) close();
+      else if (index === steps.length - 1) close();
       else show(index + 1);
     }
     // Let the tour buttons receive native focus / keyboard clicks; prevent every game action.
@@ -356,7 +371,7 @@ export function startInterfaceTour(
       if (card.contains(event.target as Node) || navigation.contains(event.target as Node)) return;
       // Preserve the browser's tap/click synthesis so tapping the scene advances on phones too.
       event.stopImmediatePropagation();
-      if (TOUR_STEPS[index].scene === 'battle')
+      if (steps[index].scene === 'battle')
         drag = { x: event.clientX, y: event.clientY, id: event.pointerId };
     },
     options,

@@ -1,15 +1,29 @@
-import { FINAL_TRIAL_STAGE, pathInfo } from '../core/data.ts';
+import { DIFFICULTIES, FINAL_TRIAL_STAGE, pathInfo, STAGES, treasure } from '../core/data.ts';
 import { isExtremeLife, savedDifficulty } from '../core/life-mode.ts';
 import { formatNumber } from '../core/number-format.ts';
 import { lifespanInfo, realmInfo, tribulationDue, type SaveData } from '../core/progress.ts';
 import type { Game } from '../battle/game.ts';
+import type { Chronicle } from '../content/chronicle.ts';
+import { medicineInfo } from '../items/medicine-data.ts';
+import { AUCTION_HALLS } from '../market/auction-data.ts';
+import { auctionItemName } from '../market/auction-items.ts';
 import { sectDues, sectDuesPending, settleSectDues } from '../town/mortal.ts';
 import {
+  ACT_AUCTION_BUY_BASE,
+  ACT_AUCTION_HALL_BASE,
+  ACT_AUCTION_SELL_BEST,
+  ACT_IRON_BASE,
+  ACT_MED_COMMON_BASE,
+  ACT_MED_SPECIAL,
+  ACT_PATH_BASE,
+  ACT_STARTER_BASE,
+  MACRO_MED_COUNT,
+  MACRO_NUM_ACTIONS,
+  MACRO_WEAPON_COUNT,
   computeMacroLegalMask,
   createMacroCycleState,
   describeMacroAction,
   executeMacroPrepAction,
-  MACRO_NUM_ACTIONS,
   resetCycleAfterBattle,
   resolveFightAction,
   type MacroActionSummary,
@@ -80,6 +94,7 @@ export interface MacroPanelView {
   stopReason: string;
   saveError: string;
   history: readonly MacroHistoryEntry[];
+  storage?: MacroJournalStorage;
   recommendation: MacroRecommendationResult | null;
 }
 
@@ -347,6 +362,327 @@ function renderMacroUnlockSection(view: MacroPanelView) {
   return `<section class="strong-ai-unlock macro-unlock" aria-label="宏观 AI 解锁与加载">${body}</section>`;
 }
 
+export function canShowMacroDefeatAdvice(save: SaveData): boolean {
+  return !(
+    save.tribulationReturn ||
+    save.journeyEnded ||
+    save.pendingReincarnation ||
+    save.completed.includes(FINAL_TRIAL_STAGE) ||
+    save.mortal.marketSocial?.ambush ||
+    sectDuesPending(save) ||
+    tribulationDue(save) ||
+    save.mortal.activity ||
+    lifespanInfo(save).remaining <= 0
+  );
+}
+
+export function formatMacroDefeatAdvice(
+  rec: MacroRecommendationResult,
+  save: SaveData,
+  stage: number,
+  difficulty: number,
+): string {
+  if (!canShowMacroDefeatAdvice(save) || rec.blocked || !rec.items.length) return '';
+  const top1 = rec.items[0];
+  const top2 = rec.items[1];
+  const pct = `${(top1.prob * 100).toFixed(0)}%`;
+  let title = top1.title;
+  let detail = top1.detail;
+  let foot = '返回首页后可在「问道参谋」一键执行，也可直接再入仙途。';
+
+  if (top1.isFight && top1.stage === stage && top1.difficulty === difficulty) {
+    const st = STAGES[stage]?.name ?? '当前秘境';
+    const diff = DIFFICULTIES[difficulty]?.name ?? '';
+    title = diff ? `可直接再战 · ${st}（${diff}）` : `可直接再战 · ${st}`;
+    detail = '当前资粮与备战已可继续挑战此境，可直接点下方「再入仙途」再战一局。';
+    foot = '若想另寻筹备，也可返回首页打开「问道参谋」查看备选。';
+  } else if (top1.isFight && top1.stage !== undefined && top1.difficulty !== undefined) {
+    const st = STAGES[top1.stage]?.name ?? top1.title;
+    const diff = DIFFICULTIES[top1.difficulty]?.name ?? '';
+    title = diff ? `建议改战 · ${st}（${diff}）` : `建议改战 · ${st}`;
+    const stepDown = top1.stage < stage || (top1.stage === stage && top1.difficulty < difficulty);
+    detail = stepDown ? '建议先回此境稳步积累灵石、玄铁与修为，备足后再回来突破。' : top1.detail;
+    foot = '返回首页后可在「问道参谋」一键照此出战，也可自行调整秘境与难度。';
+  }
+
+  const altHtml =
+    top2 && top2.prob >= 0.08
+      ? `<p class="macro-defeat-alt">备选：${escapeHtml(top2.title)}${
+          !top2.isFight && top2.detail ? ` · ${formatMacroRichText(top2.detail)}` : ''
+        }</p>`
+      : '';
+
+  return `<div class="preparation-advice macro-defeat-advice" aria-label="问道参谋建议"><div class="macro-defeat-head"><strong>问道参谋建议</strong><span class="macro-defeat-meta"><span class="macro-badge">${CATEGORY_LABELS[top1.category]}</span><span class="macro-prob">置信 ${pct}</span></span></div><p class="macro-defeat-title">${escapeHtml(title)}</p><p class="macro-defeat-detail">${formatMacroRichText(detail)}</p>${altHtml}<small class="macro-defeat-foot">${foot}</small></div>`;
+}
+
+export function renderMacroDefeatAdvice(
+  save: SaveData,
+  cycle: MacroCycleState,
+  stage: number,
+  difficulty: number,
+  recommendFn: typeof recommendMacroActions = recommendMacroActions,
+): string {
+  if (!canShowMacroDefeatAdvice(save)) return '';
+  try {
+    return formatMacroDefeatAdvice(recommendFn(save, cycle, 2, false), save, stage, difficulty);
+  } catch {
+    return '';
+  }
+}
+
+export const MAX_MACRO_JOURNAL = 40;
+
+export interface MacroJournalStorage {
+  readJournal: () => string | null;
+  writeJournal: (raw: string) => void;
+}
+
+export interface MacroJournalEntry {
+  source: '托管' | '参谋';
+  title: string;
+  detail: string;
+  age: number;
+  isFight: boolean;
+}
+
+const ACHIEVEMENT_CHRONICLE_TITLES = new Set([
+  '万古独尊',
+  '炉火纯青',
+  '三元归一',
+  '万宝归藏',
+  '奇珍有缘',
+  '丹成造化',
+  '一脉真传',
+  '码头垂钓',
+  '百炼归真',
+  '六仙同御',
+  '五劫不灭',
+  '生死证道',
+  '七劫登仙',
+  '三道皆证',
+  '逆天改命',
+  '凡骨登仙',
+  '渡劫待成仙',
+]);
+
+type ChronicleEntry = Chronicle['entries'][number];
+
+function countPrepended<T>(
+  before: readonly T[],
+  after: readonly T[],
+  same: (a: T, b: T) => boolean,
+): number {
+  const n = after.length;
+  if (!before.length) return n;
+  for (let k = 0; k <= n; k++) {
+    const overlap = n - k;
+    if (overlap === 0) return k;
+    if (overlap > before.length) continue;
+    let match = true;
+    for (let i = 0; i < overlap; i++) {
+      if (!same(after[k + i], before[i])) {
+        match = false;
+        break;
+      }
+    }
+    if (match) return k;
+  }
+  return n;
+}
+
+const sameChronicleEntry = (a: ChronicleEntry, b: ChronicleEntry) =>
+  a.age === b.age && a.title === b.title && a.detail === b.detail;
+
+const macroLifeId = (save: SaveData) => `${save.curios.seed}:${save.medicine.recipeSeed}`;
+
+export function readMacroJournal(
+  storage: MacroJournalStorage | undefined,
+  save: SaveData,
+): MacroJournalEntry[] {
+  if (!storage) return [];
+  try {
+    const raw = storage.readJournal();
+    if (!raw) return [];
+    const parsed = JSON.parse(raw) as { life?: unknown; entries?: unknown };
+    if (!parsed || parsed.life !== macroLifeId(save) || !Array.isArray(parsed.entries)) return [];
+    const out: MacroJournalEntry[] = [];
+    for (const item of parsed.entries) {
+      if (!item || typeof item !== 'object') continue;
+      const e = item as Partial<MacroJournalEntry>;
+      if (
+        (e.source === '托管' || e.source === '参谋') &&
+        typeof e.title === 'string' &&
+        typeof e.detail === 'string' &&
+        typeof e.age === 'number' &&
+        Number.isFinite(e.age)
+      ) {
+        out.push({
+          source: e.source,
+          title: e.title,
+          detail: e.detail,
+          age: e.age,
+          isFight: !!e.isFight,
+        });
+        if (out.length >= MAX_MACRO_JOURNAL) break;
+      }
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function appendMacroJournal(
+  storage: MacroJournalStorage | undefined,
+  save: SaveData,
+  entries: readonly MacroJournalEntry[],
+): void {
+  if (!storage || !entries.length) return;
+  const merged = [...entries, ...readMacroJournal(storage, save)].slice(0, MAX_MACRO_JOURNAL);
+  try {
+    storage.writeJournal(JSON.stringify({ life: macroLifeId(save), entries: merged }));
+  } catch {
+    // 存储写满或不可用时不中断对局与托管流程。
+  }
+}
+
+function formatChronicleAge(age: number | null | undefined): string {
+  return age == null
+    ? ''
+    : `${age.toLocaleString('zh-CN', { maximumFractionDigits: 1, useGrouping: false })} 岁`;
+}
+
+function extractMacroJournal(view: MacroPanelView) {
+  const persisted = readMacroJournal(view.storage, view.save);
+  if (persisted.length) {
+    return persisted.map((e) => ({
+      source: e.source,
+      title: e.title,
+      detail: e.detail,
+      ageText: formatChronicleAge(e.age),
+      isFight: e.isFight,
+    }));
+  }
+  return view.history.map((h) => ({
+    source: '推演' as const,
+    title: h.title,
+    detail: '',
+    ageText: '',
+    isFight: h.isFight,
+  }));
+}
+
+/** 为 AI 实际执行的筹备动作提炼独立 AI 行动记录（不向「仙途履历」与「人间见闻」追加条目）。 */
+export function recordMacroPrepJournal(
+  beforeSave: SaveData,
+  nextSave: SaveData,
+  action: number,
+  summary: MacroActionSummary,
+  fromHosting: boolean,
+): { outcome: string; entries: MacroJournalEntry[] } {
+  const source: '托管' | '参谋' = fromHosting ? '托管' : '参谋';
+  const isMedShop = action >= ACT_MED_COMMON_BASE && action < ACT_MED_COMMON_BASE + MACRO_MED_COUNT;
+  const addedCount = countPrepended(
+    beforeSave.chronicle.entries,
+    nextSave.chronicle.entries,
+    sameChronicleEntry,
+  );
+  const adjustDetail = (entry: ChronicleEntry): string => {
+    if (entry.title !== '丹药入体') return entry.detail;
+    if (isMedShop && nextSave.stones < beforeSave.stones) {
+      return `自药铺花 ${beforeSave.stones - nextSave.stones} 灵石购入，${entry.detail}`;
+    }
+    if (action === ACT_MED_SPECIAL) {
+      const droppedId = Object.entries(beforeSave.medicine.active).find(
+        ([id, end]) => end > beforeSave.age && !(id in nextSave.medicine.active),
+      )?.[0];
+      if (droppedId) {
+        return `散去「${medicineInfo(droppedId)?.name ?? droppedId}」药效后，${entry.detail}`;
+      }
+    }
+    return entry.detail;
+  };
+  const nativeEntries: MacroJournalEntry[] = [];
+  for (let i = 0; i < addedCount; i++) {
+    const entry = nextSave.chronicle.entries[i];
+    if (ACHIEVEMENT_CHRONICLE_TITLES.has(entry.title)) continue;
+    nativeEntries.push({
+      source,
+      title: entry.title,
+      detail: adjustDetail(entry).slice(0, 400),
+      age: entry.age ?? nextSave.age,
+      isFight: false,
+    });
+  }
+  const isAuctionTrade =
+    (action >= ACT_AUCTION_BUY_BASE && action < ACT_AUCTION_BUY_BASE + 8) ||
+    action === ACT_AUCTION_SELL_BEST;
+  if (isAuctionTrade) {
+    const auctionEntry = nativeEntries.find((e) => e.title === '坊市拍卖');
+    if (auctionEntry) {
+      return { outcome: auctionEntry.detail, entries: nativeEntries };
+    }
+  } else if (nativeEntries.length > 0) {
+    const primary =
+      (isMedShop || action === ACT_MED_SPECIAL
+        ? nativeEntries.find((e) => e.title === '丹药入体')
+        : undefined) ?? nativeEntries[0];
+    return { outcome: primary.detail, entries: nativeEntries };
+  }
+
+  let title = fromHosting ? '仙途托管' : '问道参谋';
+  let text = '';
+
+  if (action >= ACT_STARTER_BASE && action < ACT_STARTER_BASE + MACRO_WEAPON_COUNT) {
+    title = '易换本命';
+    text = `将本命法宝由「${treasure(beforeSave.starter).name}」切换为「${treasure(nextSave.starter).name}」。`;
+  } else if (action >= ACT_PATH_BASE && action < ACT_PATH_BASE + 3) {
+    title = '转修路线';
+    const starterNote =
+      nextSave.starter !== beforeSave.starter
+        ? `，本命同步调整为「${treasure(nextSave.starter).name}」`
+        : '';
+    text = `由${pathInfo(beforeSave.path).name}转修${pathInfo(nextSave.path).name}${starterNote}。`;
+  } else if (action >= ACT_IRON_BASE && action < ACT_IRON_BASE + 4) {
+    title = '玄铁交易';
+    const dIron = nextSave.iron - beforeSave.iron;
+    const dStones = nextSave.stones - beforeSave.stones;
+    text =
+      dIron > 0
+        ? `在青岚镇玄铁市购入 ${dIron} 枚玄铁，花费 ${-dStones} 灵石。`
+        : `在青岚镇玄铁市售出 ${-dIron} 枚玄铁，换得 ${dStones} 灵石。`;
+  } else if (
+    action >= ACT_AUCTION_HALL_BASE &&
+    action < ACT_AUCTION_HALL_BASE + AUCTION_HALLS.length
+  ) {
+    title = '坊市拍卖';
+    const hallName = AUCTION_HALLS[nextSave.mortal.auction?.hall ?? 0]?.name ?? '拍卖会场';
+    const fee = beforeSave.stones - nextSave.stones;
+    text =
+      fee > 0 ? `花费 ${fee} 灵石取得${hallName}入场资格并入席。` : `切换至宗门坊市${hallName}。`;
+  } else if (isAuctionTrade) {
+    title = '坊市拍卖';
+    const receipt = nextSave.mortal.auction?.history[0];
+    if (receipt?.outcome === 'lost') {
+      text = `在坊市竞拍「${auctionItemName(receipt)}」落拍（成交价 ${receipt.price} 灵石），未扣灵石，耗 0.5 年。`;
+    } else if (receipt?.outcome === 'unsold') {
+      text = `在坊市寄售「${auctionItemName(receipt)}」流拍，物品已保留，耗 0.5 年。`;
+    } else {
+      text = `${summary.title}。`;
+    }
+  } else {
+    text = `${summary.title}${summary.detail ? `（${summary.detail}）` : ''}。`;
+  }
+
+  return {
+    outcome: text,
+    entries: [
+      { source, title, detail: text.slice(0, 400), age: nextSave.age, isFight: false },
+      ...nativeEntries,
+    ],
+  };
+}
+
 export function renderMacroAdvisorBody(view: MacroPanelView): string {
   const facts = renderStatusFacts(view.save);
   const notices: string[] = [];
@@ -415,11 +751,12 @@ export function renderMacroAdvisorBody(view: MacroPanelView): string {
       ? '本世已七劫破关，无需继续托管。'
       : '开启后将按步自动发育并切换「超强策略」零广告出战与结算；会自主花费灵石、玄铁、消耗年岁及切换宗门/路线，刷新或点击「暂停托管」随时取回控制权。';
 
-  const historyHtml = view.history.length
-    ? `<div class="macro-history"><strong>最近推演记录</strong><ul>${view.history
+  const journal = extractMacroJournal(view);
+  const historyHtml = journal.length
+    ? `<div class="macro-history"><div class="macro-history-head"><strong>AI 行动记录（近 ${journal.length} 条）</strong><button class="secondary-button" data-action="chronicle" ${view.hosting ? 'disabled' : ''}>查看仙途履历 →</button></div><ul class="macro-history-list">${journal
         .map(
-          (h) =>
-            `<li><span class="${h.isFight ? 'is-fight' : ''}">${escapeHtml(h.title)}</span></li>`,
+          (item) =>
+            `<li><div class="macro-history-meta"><span class="macro-history-tag ${item.source === '托管' ? 'is-hosting' : ''}">${item.source}</span><strong class="${item.isFight ? 'is-fight' : ''}">${escapeHtml(item.title)}</strong>${item.ageText ? `<time>${escapeHtml(item.ageText)}</time>` : ''}</div>${item.detail ? `<p>${escapeHtml(item.detail)}</p>` : ''}</li>`,
         )
         .join('')}</ul></div>`
     : '';
@@ -486,7 +823,14 @@ export interface MacroFlowClient {
     refresh: () => void;
     onUnlocked?: () => void;
   }) => void;
+  readJournal?: () => string | null;
+  writeJournal?: (raw: string) => void;
 }
+
+const clientJournalStorage = (client: MacroFlowClient): MacroJournalStorage | undefined =>
+  client.readJournal && client.writeJournal
+    ? { readJournal: () => client.readJournal!(), writeJournal: (raw) => client.writeJournal!(raw) }
+    : undefined;
 
 function executeMacroStep(
   client: MacroFlowClient,
@@ -543,9 +887,28 @@ function executeMacroStep(
       client.hostingSteps++;
       shell.preloadBattleStrongAi();
     }
+    const st = STAGES[step.stage]?.name ?? '秘境';
+    const diff = DIFFICULTIES[step.difficulty]?.name ?? '';
+    appendMacroJournal(clientJournalStorage(client), shell.save, [
+      {
+        source: fromHosting ? '托管' : '参谋',
+        title: '秘境出战',
+        detail: `前往${st}${diff ? `（${diff}）` : ''}历练${fromHosting ? '，已自动开启超强策略' : ''}。`,
+        age: shell.save.age,
+        isFight: true,
+      },
+    ]);
+    if (fromHosting) shell.toast(`仙途托管：出战 ${st}${diff ? `（${diff}）` : ''}`);
     client.commitStep(step.summary);
     return true;
   }
+  const journal = recordMacroPrepJournal(
+    shell.save,
+    step.nextSave,
+    action,
+    step.summary,
+    fromHosting,
+  );
   shell.syncHumanStories(step.nextSave);
   try {
     shell.writeSave(step.nextSave, shell.pendingRun);
@@ -558,22 +921,28 @@ function executeMacroStep(
   Object.assign(shell.save, step.nextSave);
   shell.selectedTreasure = shell.save.starter;
   shell.difficulty = savedDifficulty(shell.save);
+  appendMacroJournal(clientJournalStorage(client), shell.save, journal.entries);
   if (fromHosting) client.hostingSteps++;
   client.commitStep(step.summary, step.nextCycle);
   shell.renderLobby();
+  const briefOutcome =
+    journal.outcome.length > 42 ? `${journal.outcome.slice(0, 41)}…` : journal.outcome;
   if (lifespanInfo(shell.save).remaining <= 0) {
     shell.stopMacroHosting('寿元已尽，已暂停仙途托管', false);
     shell.renderLifespanEnd();
-  } else if (tribulationDue(shell.save)) {
-    if (fromHosting) shell.scheduleMacroLobbyStep(850);
-    else shell.renderTribulationPending();
-  } else if (sectDuesPending(shell.save)) {
-    if (fromHosting) shell.scheduleMacroLobbyStep(600);
-    else shell.renderSectDues();
-  } else if (shell.panel === 'macro-ai') {
-    shell.renderMacroAiPanel();
-    if (fromHosting) shell.scheduleMacroLobbyStep(850);
-    else shell.toast(`已执行：${step.summary.title}`);
+  } else {
+    if (fromHosting) shell.toast(`仙途托管：${briefOutcome}`);
+    if (tribulationDue(shell.save)) {
+      if (fromHosting) shell.scheduleMacroLobbyStep(850);
+      else shell.renderTribulationPending();
+    } else if (sectDuesPending(shell.save)) {
+      if (fromHosting) shell.scheduleMacroLobbyStep(600);
+      else shell.renderSectDues();
+    } else if (shell.panel === 'macro-ai') {
+      shell.renderMacroAiPanel();
+      if (fromHosting) shell.scheduleMacroLobbyStep(850);
+      else shell.toast(`已执行：${briefOutcome}`);
+    }
   }
   return true;
 }
@@ -621,6 +990,16 @@ export function runMacroHostStep(
       return;
     }
     shell.clearModalPanel();
+    appendMacroJournal(clientJournalStorage(client), shell.save, [
+      {
+        source: '托管',
+        title: '大乘天劫',
+        detail: '大乘天劫已至，自动迎战渡劫。',
+        age: shell.save.age,
+        isFight: true,
+      },
+    ]);
+    shell.toast('仙途托管：大乘天劫已至，自动迎战渡劫');
     shell.beginTribulation();
     return;
   }
@@ -637,6 +1016,17 @@ export function runMacroHostStep(
     }
     Object.assign(shell.save, next);
     shell.selectedTreasure = shell.save.starter;
+    appendMacroJournal(clientJournalStorage(client), shell.save, [
+      {
+        source: '托管',
+        title: decline ? '退离宗门' : '宗门供奉',
+        detail: decline
+          ? `灵石不足 ${due}，已暂离宗门（精研保留，加成暂停）。`
+          : `自动补缴宗门供奉 ${due} 灵石。`,
+        age: shell.save.age,
+        isFight: false,
+      },
+    ]);
     client.hostingSteps++;
     client.commitStep({
       action: -1,
@@ -645,6 +1035,9 @@ export function runMacroHostStep(
       category: 'mortal',
       isFight: false,
     });
+    shell.toast(
+      decline ? '仙途托管：灵石不足，已暂离宗门' : `仙途托管：已补缴宗门供奉 ${due} 灵石`,
+    );
     shell.renderLobby();
     if (shell.panel === 'macro-ai') {
       shell.renderMacroAiPanel();

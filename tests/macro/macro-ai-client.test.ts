@@ -3,8 +3,18 @@ import assert from 'node:assert/strict';
 import { FINAL_TRIAL_STAGE } from '../../src/core/data.ts';
 import { freshSave } from '../../src/core/progress.ts';
 import { STRONG_AI_UNLOCK_KEY } from '../../src/battle/strong-autoplay-client.ts';
-import { MacroAiClient, macroAiClient } from '../../src/macro/macro-ai-client.ts';
+import {
+  MACRO_JOURNAL_KEY,
+  MacroAiClient,
+  macroAiClient,
+} from '../../src/macro/macro-ai-client.ts';
 import type { MacroRecommendationResult } from '../../src/macro/neural-macro.ts';
+import {
+  lobbyView,
+  macroHeaderButton,
+  macroHostingBar,
+  syncLobbyMacroHosting,
+} from '../../src/ui/lobby-ui.ts';
 
 function harness() {
   const stored = new Map<string, string>();
@@ -270,4 +280,104 @@ test('lobbyBannerView 在终关通关、落幕和待轮回时隐藏', () => {
   const won = structuredClone(base);
   won.completed.push(FINAL_TRIAL_STAGE);
   assert.equal(client.lobbyBannerView(won).visible, false);
+});
+
+test('macroHeaderButton / macroHostingBar 与 resetSession 清空独立 AI 行动记录', () => {
+  const { client, stored } = harness();
+  stored.set(MACRO_JOURNAL_KEY, JSON.stringify({ life: '1:2', entries: [] }));
+  assert.equal(client.readJournal(), JSON.stringify({ life: '1:2', entries: [] }));
+  client.resetSession();
+  assert.equal(client.readJournal(), '');
+
+  const idleHtml = lobbyView(
+    freshSave(),
+    0,
+    0,
+    false,
+    { available: false, active: false },
+    null,
+    true,
+    true,
+    false,
+    { visible: true, hosting: false, extreme: false, steps: 0, statusText: '' },
+  );
+  assert.match(idleHtml, /class="round-button macro-header-button" data-action="macro-ai"/);
+  assert.doesNotMatch(idleHtml, /macro-host-bar|macro-ai-entry/);
+
+  assert.equal(
+    macroHeaderButton({
+      visible: false,
+      hosting: true,
+      extreme: false,
+      steps: 1,
+      statusText: 'x',
+    }),
+    '',
+  );
+  assert.equal(
+    macroHostingBar({
+      visible: true,
+      hosting: false,
+      extreme: false,
+      steps: 0,
+      statusText: '',
+    }),
+    '',
+  );
+
+  const hostHtml = lobbyView(
+    freshSave(),
+    0,
+    0,
+    false,
+    { available: false, active: false },
+    null,
+    true,
+    true,
+    false,
+    { visible: true, hosting: true, extreme: true, steps: 3, statusText: '第 3 步 · 炼体' },
+  );
+  assert.match(hostHtml, /macro-header-button is-hosting/);
+  assert.match(hostHtml, /macro-host-bar/);
+  assert.match(hostHtml, /仙途托管中/);
+  assert.match(hostHtml, /第 3 步 · 炼体/);
+  assert.match(hostHtml, /data-action="macro-host-stop"/);
+
+  const classes = new Set(['round-button', 'macro-header-button', 'is-hosting']);
+  const attrs = new Map<string, string>([
+    ['aria-label', '问道参谋 · 仙途托管中'],
+    ['title', '仙途托管中 · 点击查看或暂停'],
+  ]);
+  let barRemoved = false;
+  const buttonStub = {
+    classList: {
+      toggle: (name: string, force?: boolean) => {
+        if (force) classes.add(name);
+        else classes.delete(name);
+        return classes.has(name);
+      },
+    },
+    setAttribute: (name: string, value: string) => attrs.set(name, value),
+  };
+  const barStub = {
+    remove: () => {
+      barRemoved = true;
+    },
+  };
+  const rootStub = {
+    querySelectorAll: (selector: string) =>
+      selector === '.macro-header-button'
+        ? [buttonStub]
+        : selector === '.macro-host-bar'
+          ? barRemoved
+            ? []
+            : [barStub]
+          : [],
+  } as unknown as ParentNode;
+
+  syncLobbyMacroHosting(rootStub, false);
+  assert.equal(classes.has('is-hosting'), false);
+  assert.equal(attrs.get('aria-label'), '问道参谋');
+  assert.equal(attrs.get('title'), '问道参谋 · 宏观策略与托管');
+  assert.equal(barRemoved, true);
 });

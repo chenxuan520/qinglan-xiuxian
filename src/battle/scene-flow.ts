@@ -902,7 +902,7 @@ export function closeRewardAd(shell: ActionShell) {
   }
 }
 
-export function renderResult(shell: ActionShell) {
+export function renderResult(shell: ActionShell, defeatAdvice?: string) {
   if (!shell.game || !shell.rewards) return;
   shell.window.clearTimeout(shell.victoryTimer);
   shell.panel = '';
@@ -912,6 +912,7 @@ export function renderResult(shell: ActionShell) {
     shell.rewards,
     shell.oldRealm,
     shell.nextConfirmUntil > shell.performance.now(),
+    defeatAdvice,
   );
   shell.modal.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
 }

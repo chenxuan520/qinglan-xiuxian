@@ -1891,6 +1891,7 @@ function handlePanels(shell: ActionShell, action: string, id?: string): boolean 
     const wasSectLeave = shell.panel === 'sect-leave-confirm';
     const returnToAbout = shell.panel === 'about';
     const returnToSettings = shell.panel === 'settings';
+    const returnToMacroAi = Boolean(macroAiClient) && shell.panel === 'macro-ai';
     if (shell.game?.state === 'lost' && !shell.settled) return true;
     if (shell.game?.state === 'paused' && shell.panel === 'damage') {
       shell.panel = '';
@@ -1922,6 +1923,10 @@ function handlePanels(shell: ActionShell, action: string, id?: string): boolean 
         });
       if (returnToSettings)
         shell.ui.querySelector<HTMLButtonElement>('[data-action="settings"]')?.focus({
+          preventScroll: true,
+        });
+      if (returnToMacroAi)
+        shell.ui.querySelector<HTMLButtonElement>('[data-action="macro-ai"]')?.focus({
           preventScroll: true,
         });
     }

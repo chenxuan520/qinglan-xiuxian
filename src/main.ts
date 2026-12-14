@@ -51,7 +51,6 @@ import {
   guidePanel,
   importConfirmPanel,
   lobbyView,
-  macroLobbyEntry,
   pausePanel,
   restartRunPanel,
   retreatResultPanel,
@@ -59,6 +58,7 @@ import {
   saveLockPanel,
   sectDuesModal,
   settlementModal,
+  syncLobbyMacroHosting,
   upgradeChoicesModal,
   victoryModal,
 } from './ui/lobby-ui.ts';
@@ -596,9 +596,12 @@ function clearMacroHostTimer() {
 function stopMacroHosting(reason = '', rerender = false): boolean {
   clearMacroHostTimer();
   const changed = macroAiClient?.stopHosting(reason) ?? false;
-  if (rerender && !game && !saveLock) {
-    if (panel === 'macro-ai') renderMacroAiPanel();
-    else if (!inMortalWorld && !panel) renderLobby();
+  if (!game && !saveLock) {
+    if (rerender && !inMortalWorld && !panel) renderLobby();
+    else {
+      if (changed && !inMortalWorld) syncLobbyMacroHosting(ui, false);
+      if (rerender && panel === 'macro-ai') renderMacroAiPanel();
+    }
   }
   return changed;
 }
@@ -913,8 +916,8 @@ function renderLobby(returnYears?: number) {
     storageAvailable,
     window.matchMedia('(max-width: 640px)').matches,
     typeof macroAiClient !== 'undefined' && macroAiClient
-      ? macroLobbyEntry(macroAiClient.lobbyBannerView(save))
-      : '',
+      ? macroAiClient.lobbyBannerView(save)
+      : undefined,
   );
   ui.querySelector('.journey-actions [data-action="arsenal"]')?.remove();
   syncChronicleIndicators();
@@ -1787,7 +1790,17 @@ function closeRewardAd() {
   return sceneFlow.closeRewardAd(shellBindings());
 }
 function renderResult() {
-  sceneFlow.renderResult(shellBindings());
+  const run = game;
+  const res = rewards;
+  const advice =
+    run?.state === 'lost' && !run.endless && !run.tribulation
+      ? macroAiClient?.defeatAdvice(save, run.stage, run.difficulty, (html) => {
+          const slot = modal.querySelector('[data-defeat-advice]');
+          if (html && slot && game === run && rewards === res && settled && !saveLock && !panel)
+            slot.innerHTML = html;
+        })
+      : '';
+  sceneFlow.renderResult(shellBindings(), advice);
   if (
     typeof macroAiClient === 'undefined' ||
     !macroAiClient?.hosting ||

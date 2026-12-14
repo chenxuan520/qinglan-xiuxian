@@ -1,3 +1,29 @@
+import { STRONG_AI_ENABLED } from '../core/build-mode.ts';
+
+export interface TourStepDefinition {
+  readonly scene:
+    | 'home'
+    | 'settings'
+    | 'treasure'
+    | 'cultivation'
+    | 'medicine'
+    | 'battle'
+    | 'upgrade'
+    | 'result';
+  readonly chapter: string;
+  readonly target: string;
+  readonly title: string;
+  readonly copy: string;
+}
+
+export const MACRO_TOUR_STEP: TourStepDefinition = {
+  scene: 'home',
+  chapter: '参谋',
+  target: '[data-action="macro-ai"]',
+  title: '顶栏还有「问道参谋」',
+  copy: '右上角星盘图标可打开问道参谋，随时查看当前最优建议，或开启仙途托管自动发育出战；托管可随时暂停接管。',
+};
+
 export const TOUR_STEPS = [
   {
     scene: 'home',
@@ -113,8 +139,21 @@ export const TOUR_STEPS = [
   },
 ] as const;
 
-export function tourStep(index: number, compact = false) {
-  const step = TOUR_STEPS[index];
+export function withMacroTourStep(macroStep: TourStepDefinition): readonly TourStepDefinition[] {
+  const idx = TOUR_STEPS.findIndex((step) => step.target === '[data-action="settings"]');
+  return [...TOUR_STEPS.slice(0, idx + 1), macroStep, ...TOUR_STEPS.slice(idx + 1)];
+}
+
+export const ACTIVE_TOUR_STEPS: readonly TourStepDefinition[] = STRONG_AI_ENABLED
+  ? withMacroTourStep(MACRO_TOUR_STEP)
+  : TOUR_STEPS;
+
+export function tourStep(
+  index: number,
+  compact = false,
+  steps: readonly TourStepDefinition[] = ACTIVE_TOUR_STEPS,
+) {
+  const step = steps[index];
   if (!compact || step.scene !== 'battle') return step;
   if (step.target === '.player-panel')
     return {

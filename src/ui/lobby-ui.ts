@@ -104,12 +104,32 @@ export interface MacroLobbyView {
 const escapeLobbyText = (text: string) =>
   text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
-export function macroLobbyEntry(view: MacroLobbyView): string {
+function macroHeaderButtonMeta(hosting: boolean) {
+  return {
+    label: hosting ? '问道参谋 · 仙途托管中' : '问道参谋',
+    title: hosting ? '仙途托管中 · 点击查看或暂停' : '问道参谋 · 宏观策略与托管',
+  };
+}
+
+export function syncLobbyMacroHosting(root: ParentNode, hosting: boolean): void {
+  const meta = macroHeaderButtonMeta(hosting);
+  root.querySelectorAll<HTMLElement>('.macro-header-button').forEach((button) => {
+    button.classList.toggle('is-hosting', hosting);
+    button.setAttribute('aria-label', meta.label);
+    button.setAttribute('title', meta.title);
+  });
+  if (!hosting) root.querySelectorAll('.macro-host-bar').forEach((bar) => bar.remove());
+}
+
+export function macroHeaderButton(view: MacroLobbyView): string {
   if (!view.visible) return '';
-  const actions = view.hosting
-    ? `<button class="secondary-button" data-action="macro-ai">查看推演</button><button class="secondary-button macro-stop-button" data-action="macro-host-stop">暂停托管</button>`
-    : `<button class="secondary-button" data-action="macro-ai">打开参谋 ${smallIcon('arrow')}</button>`;
-  return `<section class="macro-ai-entry${view.hosting ? ' is-hosting' : ''}" aria-label="问道参谋与仙途托管"><div class="macro-ai-entry-copy"><small>${view.hosting ? '<span class="status-dot"></span>' : ''}<span>${view.extreme ? '极限一命 · 宏观 AI' : '超强推演 · 宏观 AI'}</span></small><strong>问道参谋${view.hosting ? ' · 仙途托管中' : ''}</strong><span class="macro-ai-entry-note">${escapeLobbyText(view.statusText)}</span></div><div class="macro-ai-entry-actions">${actions}</div></section>`;
+  const meta = macroHeaderButtonMeta(view.hosting);
+  return `<button class="round-button macro-header-button${view.hosting ? ' is-hosting' : ''}" data-action="macro-ai" aria-label="${meta.label}" title="${meta.title}">${smallIcon('advisor')}</button>`;
+}
+
+export function macroHostingBar(view: MacroLobbyView): string {
+  if (!view.visible || !view.hosting) return '';
+  return `<div class="macro-host-bar" role="status"><div class="macro-host-bar-text"><span class="status-dot"></span><strong>仙途托管中</strong>${view.statusText ? `<span>${escapeLobbyText(view.statusText)}</span>` : ''}</div><div class="macro-host-bar-actions"><button class="secondary-button" data-action="macro-ai">查看</button><button class="secondary-button macro-stop-button" data-action="macro-host-stop">暂停托管</button></div></div>`;
 }
 
 export function lobbyView(
@@ -122,7 +142,7 @@ export function lobbyView(
   assetsReady: boolean,
   storageAvailable: boolean,
   narrow: boolean,
-  macroEntryHtml = '',
+  macroView?: MacroLobbyView,
 ): string {
   const stage = STAGES[selectedStage],
     realm = currentRealm(save),
@@ -134,9 +154,10 @@ export function lobbyView(
     <header class="lobby-header">
       <a class="brand" href="#" data-action="home" aria-label="叩仙门：青岚纪首页"><span class="brand-emblem">${icon('sword')}</span><span class="brand-title">叩仙门<small>青岚纪</small></span><span class="seal">${completed ? '圆满' : '问道'}</span></a>
       <nav aria-label="修行菜单"><button class="nav-link active" data-action="home">${completed ? '七境巡游' : '秘境历练'}</button><button class="nav-link" data-action="cultivation">洞府修炼</button><button class="nav-link" data-action="arsenal">藏器阁</button><button class="nav-link" data-action="bestiary">妖物志</button><button class="nav-link" data-action="medicine">炼丹炉</button></nav>
-      <div class="header-right">${currency(save)}${controls(save, volumeOpen, mobileDisplay)}</div>
+      <div class="header-right">${currency(save)}${controls(save, volumeOpen, mobileDisplay, false, macroView ? macroHeaderButton(macroView) : '')}</div>
     </header>
     <main class="lobby-main ${completed ? 'journey-lobby' : ''}">
+      ${macroView ? macroHostingBar(macroView) : ''}
       ${
         completed
           ? completedJourney(save, realm.name, realm.max, realmVerse(realm))
@@ -150,7 +171,6 @@ export function lobbyView(
       ${spiritRootSummary(save, true)}
       ${pendingRun ? `<div class="resume-banner"><div><span class="status-dot"></span>尚有一段仙缘未了<small>${pendingRun.encounterName} · ${formatTime(pendingRun.time)} · ${pathInfo(pendingRun.path).name} · 局内 ${pendingRun.level} 级</small></div><button class="secondary-button" data-action="restore">继续上次历练 ${smallIcon('arrow')}</button></div>` : ''}
       ${homeTownEntrance(save)}
-      ${macroEntryHtml}
       <section class="expedition" aria-label="选择秘境">
         <div class="journey-selection"><div class="journey-destination" aria-live="polite"><small>第${stage.chapter}境 · ${save.completed.includes(selectedStage) ? '故地重游' : '此行将至'}</small><h3>${stage.name}</h3><p>${stage.description}</p><div class="journey-destination-facts"><span>${selectedStage === FINAL_TRIAL_STAGE ? `仙尊最早 ${formatTime(TRIAL_BOSS_TIMES.at(-1)!)}` : `历练 ${stage.minutes} 分钟`}</span><span>每分钟 ${STAGE_YEARS_PER_MINUTE[selectedStage]} 年</span><span>妖王 · ${stage.boss}</span></div></div><div class="journey-depart"><div class="loadout-preview"><span>本命法宝</span><button data-action="arsenal">${icon(save.starter, treasure(save.starter).color)}${treasure(save.starter).name}${smallIcon('arrow')}</button></div><button class="primary-button embark" data-action="start" ${assetsReady ? '' : 'disabled'}><span>${assetsReady ? (completed ? '再入山河' : '踏入秘境') : '秘境凝聚中…'}</span>${smallIcon('arrow')}</button><small>${pathInfo(save.path).name} · <span class="difficulty-name difficulty-${difficulty}">${DIFFICULTIES[difficulty].name}</span></small></div></div>
         <div class="path-selection"><span class="field-label">修行之道 · 本局法宝与功法路线</span><div class="path-grid" role="group" aria-label="选择修行路线">${CULTIVATION_PATHS.map((p) => `<button data-action="path" data-id="${p.id}" class="path-card ${save.path === p.id ? 'active' : ''}" aria-pressed="${save.path === p.id}" ${save.mortal.member && p.id !== save.path ? 'disabled' : ''} style="--path-color:${p.color}"><strong>${p.name}</strong><span>${p.desc}</span></button>`).join('')}</div><small>正道、魔道各 18 件法宝与 8 种功法，兼修可混搭。${save.mortal.member ? '宗门在籍：仅可修习本门路线，退宗后解锁其他路线。' : '路线仅影响新历练，续局保留原路线。'}</small></div>
@@ -268,6 +288,7 @@ export function settlementModal(
   },
   oldRealm: string,
   nextConfirmArmed = false,
+  defeatAdvice?: string,
 ): string {
   const won = game.state === 'won',
     realm = currentRealm(save).name;
@@ -286,7 +307,7 @@ export function settlementModal(
     won && game.isFinalTrial
       ? '<button class="secondary-button" data-action="return">返回首页</button>'
       : `<button class="secondary-button" data-action="return">返回首页</button><button class="primary-button${nextArmed ? ' confirm-armed' : ''}" data-action="${won && game.stage < STAGES.length - 1 ? 'next' : 'retry'}">${nextArmed ? '确认出发 · 此战不可退离' : `${won && game.stage < STAGES.length - 1 ? '前往下一秘境' : '再入仙途'} ${smallIcon('arrow')}`}</button>`;
-  return `<div class="modal-backdrop"><section class="result-panel settlement-panel ${won && game.isFinalTrial ? 'result-complete' : ''}" role="dialog" aria-modal="true" aria-label="历练结算"><div class="settlement-content"><div class="result-seal">${won ? (game.isFinalTrial ? '圆满' : '破境') : '归来'}</div><div class="eyebrow">${game.encounterName} · ${pathInfo(game.path).name} · <span class="difficulty-name difficulty-${game.difficulty}">${DIFFICULTIES[game.difficulty].name}</span></div><h2>${won ? (game.isFinalTrial ? '仙途圆满，自在长生' : '一剑荡妖尘') : '仙途漫漫，再行一程'}</h2><p>${won ? (game.isFinalTrial ? '七劫尽破，已证真仙。周期天劫就此止息，既有修行与劫印长存。' : `妖王已斩，${STAGES[game.stage + 1].name}已解锁。`) : '胜败皆为修行。此行所得，尽归道心。'}</p>${won ? '' : fatalHitLine(game)}<div class="result-stats"><div><strong>${formatTime(game.time)}</strong><span>历练时长</span></div><div><strong>${game.kills}</strong><span>斩妖数量</span></div><div><strong>${game.level}</strong><span>局内等级</span></div></div><div class="reward-row"><span>${smallIcon('gem')}<b>+${rewards.stones}</b> 灵石</span><span>◆ <b>+${rewards.iron}</b> 玄铁</span><span>✧ <b>+${rewards.cultivation}</b> 本局修为</span></div><p class="result-years">${journeyYears}</p>${runLootContent(game.loot, game)}${rewards.ascensionCultivation > 0 ? `<p class="boss-reward">成仙修为补足 +${rewards.ascensionCultivation}<small>已计入本局总修为，仅补足成仙所需</small></p>` : ''}<div class="result-realm">${realm !== oldRealm ? `境界突破 · ${oldRealm} → ${realm}` : `当前境界 · ${realm}`}</div>${game.bossCultivation > 0 ? `<p class="boss-reward">妖王突破修为 +${Math.floor(game.bossCultivation).toLocaleString('zh-CN', { useGrouping: false })}<small>已计入本局总修为</small></p>` : ''}${won ? '' : preparationAdviceContent(save, false, true, game.weapons)}${humanRecollection(save) ? `<p class="human-recollection">${humanRecollection(save)}</p>` : ''}<details class="disclosure settlement-details"><summary>伤害统计与收益明细</summary><p class="panel-note">修为实时入账 ${rewards.cultivation - rewards.cultivationRemaining} · 本次补发 ${rewards.cultivationRemaining}，合计已计入永久修为。</p>${damageReport(game)}${damageTakenReport(game)}</details></div><div class="result-actions">${actions}</div></section></div>`;
+  return `<div class="modal-backdrop"><section class="result-panel settlement-panel ${won && game.isFinalTrial ? 'result-complete' : ''}" role="dialog" aria-modal="true" aria-label="历练结算"><div class="settlement-content"><div class="result-seal">${won ? (game.isFinalTrial ? '圆满' : '破境') : '归来'}</div><div class="eyebrow">${game.encounterName} · ${pathInfo(game.path).name} · <span class="difficulty-name difficulty-${game.difficulty}">${DIFFICULTIES[game.difficulty].name}</span></div><h2>${won ? (game.isFinalTrial ? '仙途圆满，自在长生' : '一剑荡妖尘') : '仙途漫漫，再行一程'}</h2><p>${won ? (game.isFinalTrial ? '七劫尽破，已证真仙。周期天劫就此止息，既有修行与劫印长存。' : `妖王已斩，${STAGES[game.stage + 1].name}已解锁。`) : '胜败皆为修行。此行所得，尽归道心。'}</p>${won ? '' : fatalHitLine(game)}<div class="result-stats"><div><strong>${formatTime(game.time)}</strong><span>历练时长</span></div><div><strong>${game.kills}</strong><span>斩妖数量</span></div><div><strong>${game.level}</strong><span>局内等级</span></div></div><div class="reward-row"><span>${smallIcon('gem')}<b>+${rewards.stones}</b> 灵石</span><span>◆ <b>+${rewards.iron}</b> 玄铁</span><span>✧ <b>+${rewards.cultivation}</b> 本局修为</span></div><p class="result-years">${journeyYears}</p>${runLootContent(game.loot, game)}${rewards.ascensionCultivation > 0 ? `<p class="boss-reward">成仙修为补足 +${rewards.ascensionCultivation}<small>已计入本局总修为，仅补足成仙所需</small></p>` : ''}<div class="result-realm">${realm !== oldRealm ? `境界突破 · ${oldRealm} → ${realm}` : `当前境界 · ${realm}`}</div>${game.bossCultivation > 0 ? `<p class="boss-reward">妖王突破修为 +${Math.floor(game.bossCultivation).toLocaleString('zh-CN', { useGrouping: false })}<small>已计入本局总修为</small></p>` : ''}${won ? '' : `<div data-defeat-advice>${defeatAdvice || preparationAdviceContent(save, false, true, game.weapons)}</div>`}${humanRecollection(save) ? `<p class="human-recollection">${humanRecollection(save)}</p>` : ''}<details class="disclosure settlement-details"><summary>伤害统计与收益明细</summary><p class="panel-note">修为实时入账 ${rewards.cultivation - rewards.cultivationRemaining} · 本次补发 ${rewards.cultivationRemaining}，合计已计入永久修为。</p>${damageReport(game)}${damageTakenReport(game)}</details></div><div class="result-actions">${actions}</div></section></div>`;
 }
 
 export function rootPickerView(

@@ -103,8 +103,9 @@ export function controls(
   volumeOpen: boolean,
   display: { available: boolean; active: boolean },
   inGame = false,
+  extraControl = '',
 ) {
-  return `${autoplayButton(save.autoplay, inGame)}${soundControl(save, volumeOpen)}${inGame ? '' : `<button class="round-button settings-button" data-action="settings" aria-label="设置" aria-haspopup="dialog" title="设置 · 自动历练、声音与离线资源">${smallIcon('settings')}</button>`}<button class="round-button help-button" data-action="guide" aria-label="修行指南" title="修行指南 · 玩法与道具">?</button>${inGame ? `<button class="round-button damage-button" data-action="damage" aria-label="伤害统计" title="查看本局伤害来源占比">伤害</button>${fullscreenButton(display.available, display.active)}<button class="round-button" data-action="pause" aria-label="暂停游戏" title="暂停 · Esc">${smallIcon('pause')}</button>` : ''}`;
+  return `${autoplayButton(save.autoplay, inGame)}${soundControl(save, volumeOpen)}${inGame ? '' : `${extraControl}<button class="round-button settings-button" data-action="settings" aria-label="设置" aria-haspopup="dialog" title="设置 · 自动历练、声音与离线资源">${smallIcon('settings')}</button>`}<button class="round-button help-button" data-action="guide" aria-label="修行指南" title="修行指南 · 玩法与道具">?</button>${inGame ? `<button class="round-button damage-button" data-action="damage" aria-label="伤害统计" title="查看本局伤害来源占比">伤害</button>${fullscreenButton(display.available, display.active)}<button class="round-button" data-action="pause" aria-label="暂停游戏" title="暂停 · Esc">${smallIcon('pause')}</button>` : ''}`;
 }
 export function realmVerse(realm: ReturnType<typeof realmInfo>) {
   if (realm.name === '凡人') return '十五离乡问道，凡骨亦可登仙。';
