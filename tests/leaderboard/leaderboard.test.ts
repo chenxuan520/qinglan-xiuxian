@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import worker, { OWNER_COOKIE } from '../../workers/leaderboard/index.ts';
 import { parseLeaderboardFacts, scoreLeaderboardFacts } from '../../workers/leaderboard/score.ts';
 import {
@@ -737,5 +738,148 @@ test('公开榜单边缘缓存30秒，共享读取不附带身份且缓存故障
     if (previous) Object.defineProperty(globalThis, 'caches', previous);
     else Reflect.deleteProperty(globalThis, 'caches');
     fallback.close();
+  }
+});
+
+test('镜像站放行跨域预检、令牌提榜与本人读榜，不污染公共缓存且管理接口仍限官网', async () => {
+  const mirror = 'https://xiuxian.androidftp.top';
+  const workerConfig = readFileSync(
+    new URL('../../workers/leaderboard/wrangler.jsonc', import.meta.url),
+    'utf8',
+  ).replace(/,\s*([}\]])/g, '$1');
+  const allowedOrigins: string = JSON.parse(workerConfig).vars.ALLOWED_ORIGINS;
+  assert.ok(allowedOrigins.includes(mirror));
+
+  const store = leaderboardStore();
+  const env = {
+    ...store.env,
+    ALLOWED_ORIGINS: allowedOrigins,
+    ADMIN_AUTH: {
+      async fetch() {
+        return Response.json({ ok: true });
+      },
+    },
+  };
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  const cachedMap = new Map<string, Response>();
+  const ctx = {
+    waitUntil(p: Promise<unknown>) {
+      void p;
+    },
+  };
+  try {
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      value: {
+        default: {
+          async match(request: Request) {
+            return cachedMap.get(request.url)?.clone();
+          },
+          async put(request: Request, response: Response) {
+            cachedMap.set(request.url, response);
+          },
+        },
+      },
+    });
+    const preflightOk = await worker.fetch(
+      new Request(leaderboardUrl, { method: 'OPTIONS', headers: { Origin: mirror } }),
+      env,
+    );
+    assert.equal(preflightOk.status, 204);
+    assert.equal(preflightOk.headers.get('Access-Control-Allow-Origin'), mirror);
+    assert.match(
+      preflightOk.headers.get('Access-Control-Allow-Headers') ?? '',
+      /X-Qinglan-Rank-Owner/i,
+    );
+
+    const preflightBad = await worker.fetch(
+      new Request(leaderboardUrl, {
+        method: 'OPTIONS',
+        headers: { Origin: 'https://evil.example' },
+      }),
+      env,
+    );
+    assert.equal(preflightBad.status, 403);
+
+    const preflightSelfOk = await worker.fetch(
+      new Request(leaderboardUrl + '?self=1', {
+        method: 'OPTIONS',
+        headers: { Origin: mirror },
+      }),
+      env,
+    );
+    assert.equal(preflightSelfOk.status, 204);
+    assert.equal(preflightSelfOk.headers.get('Access-Control-Allow-Origin'), mirror);
+    assert.match(
+      preflightSelfOk.headers.get('Access-Control-Allow-Headers') ?? '',
+      /X-Qinglan-Rank-Owner/i,
+    );
+
+    const preflightUnknownQuery = await worker.fetch(
+      new Request(leaderboardUrl + '?foo=1', {
+        method: 'OPTIONS',
+        headers: { Origin: mirror },
+      }),
+      env,
+    );
+    assert.equal(preflightUnknownQuery.status, 404);
+
+    const mirrorPublic = await worker.fetch(
+      new Request(leaderboardUrl, { headers: { Origin: mirror } }),
+      env,
+      ctx,
+    );
+    assert.equal(mirrorPublic.status, 200);
+    assert.equal(mirrorPublic.headers.get('Access-Control-Allow-Origin'), mirror);
+    assert.equal(cachedMap.get(leaderboardUrl)?.headers.get('Access-Control-Allow-Origin'), null);
+
+    const samePublic = await worker.fetch(new Request(leaderboardUrl), env, ctx);
+    assert.equal(samePublic.headers.get('Access-Control-Allow-Origin'), null);
+
+    const firstPost = await worker.fetch(
+      submitLeaderboard(body(endingSave(), '镜客'), undefined, {
+        Origin: mirror,
+      }),
+      env,
+    );
+    assert.equal(firstPost.status, 428);
+    assert.equal(firstPost.headers.get('Access-Control-Allow-Origin'), mirror);
+    assert.equal(firstPost.headers.get('set-cookie'), null);
+    const firstJson = await firstPost.json();
+    assert.match(firstJson.ownerToken, /^[a-f0-9]{64}$/);
+
+    const secondPost = await worker.fetch(
+      submitLeaderboard(body(endingSave(), '镜客'), undefined, {
+        Origin: mirror,
+        'X-Qinglan-Rank-Owner': firstJson.ownerToken,
+      }),
+      env,
+    );
+    assert.equal(secondPost.status, 200);
+    assert.equal(secondPost.headers.get('Access-Control-Allow-Origin'), mirror);
+    assert.equal(store.rows().length, 1);
+
+    const selfBoard = await worker.fetch(
+      new Request(leaderboardUrl + '?self=1', {
+        headers: { Origin: mirror, 'X-Qinglan-Rank-Owner': firstJson.ownerToken },
+      }),
+      env,
+    );
+    assert.equal(selfBoard.status, 200);
+    assert.equal(selfBoard.headers.get('Access-Control-Allow-Origin'), mirror);
+    const selfJson = await selfBoard.json();
+    assert.equal(selfJson.self?.name, '镜客');
+
+    const adminRejected = await worker.fetch(
+      new Request('https://xiuxian.011203.xyz/leaderboard/admin/entries', {
+        headers: { Origin: mirror },
+      }),
+      env,
+    );
+    assert.equal(adminRejected.status, 403);
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'caches', previous);
+    else Reflect.deleteProperty(globalThis, 'caches');
+    store.close();
   }
 });

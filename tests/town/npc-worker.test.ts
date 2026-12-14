@@ -1067,3 +1067,13 @@ test('在线闲谈提示词按身份注入旧件另议与药母封签行话，�
   assert.match(wandererPrompt, /旧件拆验另议/);
   assert.match(wandererPrompt, /药母/);
 });
+
+test('在线闲谈与广告配置 Worker 白名单包含 EdgeOne 国内镜像站', () => {
+  assert.ok(deployedOrigins.split(',').includes('https://xiuxian.androidftp.top'));
+  const adsConfig = readFileSync(
+    new URL('../../workers/house-ads/wrangler.jsonc', import.meta.url),
+    'utf8',
+  );
+  const adsOrigins = adsConfig.match(/"ALLOWED_ORIGINS":\s*"([^"]*)"/)?.[1] ?? '';
+  assert.ok(adsOrigins.split(',').includes('https://xiuxian.androidftp.top'));
+});

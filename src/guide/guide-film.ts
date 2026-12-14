@@ -1,6 +1,11 @@
 import { STANDALONE } from '../core/build-mode.ts';
+import { GAME_MIRROR_ORIGINS } from '../core/setting.ts';
 
-const VIDEO_URL = 'https://xiuxian.011203.xyz/media/qinglan-promo-30s.mp4';
+const VIDEO_URL =
+  typeof location !== 'undefined' &&
+  (GAME_MIRROR_ORIGINS as readonly string[]).includes(location.origin)
+    ? '/media/qinglan-promo-30s.mp4'
+    : 'https://xiuxian.011203.xyz/media/qinglan-promo-30s.mp4';
 
 // 随指南按需载入；节点移除时释放播放器，覆盖关闭帮助、切换分类与面板重绘。
 if (!STANDALONE && typeof customElements !== 'undefined' && !customElements.get('qinglan-film')) {

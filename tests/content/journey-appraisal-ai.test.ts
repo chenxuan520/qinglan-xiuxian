@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import worker, { JOURNEY_APPRAISAL_MODEL } from '../../workers/npc-ai/index.ts';
 import { freshSave } from '../../src/core/progress.ts';
 import {
@@ -23,6 +24,14 @@ import {
 } from '../../src/core/setting.ts';
 
 const origin = new URL(GAME_SITE_URL).origin;
+const mirrorOrigin = 'https://xiuxian.androidftp.top';
+const allowedOrigins: string = JSON.parse(
+  readFileSync(new URL('../../workers/npc-ai/wrangler.jsonc', import.meta.url), 'utf8').replace(
+    /,\s*([}\]])/g,
+    '$1',
+  ),
+).vars.ALLOWED_ORIGINS;
+assert.ok(allowedOrigins.includes(mirrorOrigin));
 const aiParts = {
   title: '青岚初问道',
   ending: '此世仍在修行，青岚之外尚有远山。',
@@ -48,18 +57,20 @@ function request(body: unknown = facts(), from = origin, method = 'POST') {
 }
 function env(run = async () => ({ response: JSON.stringify(aiParts) }), success = true) {
   return {
-    ALLOWED_ORIGINS: `${origin},https://chenxuan520.github.io`,
+    ALLOWED_ORIGINS: allowedOrigins,
     NPC_LIMITER: { limit: async () => ({ success }) },
     AI: { run },
   };
 }
 
-test('主站与本机可生成，GitHub Pages、独立预览和未知来源直接本地兜底', async () => {
+test('主站、官方镜像与本机可生成，GitHub Pages、独立预览和未知来源直接本地兜底', async () => {
   assert.equal(journeyAppraisalAiOrigin(origin), true);
+  assert.equal(journeyAppraisalAiOrigin('https://xiuxian.androidftp.top'), true);
   assert.equal(journeyAppraisalAiOrigin('http://localhost:5173'), true);
   for (const from of [
     'https://chenxuan520.github.io',
     'https://fake.pages.dev',
+    'http://xiuxian.androidftp.top',
     origin + '/path',
     'invalid',
   ]) {
@@ -339,8 +350,16 @@ test('提示与参考不解释缺项，成品拒绝缺数据文案及由此编�
   );
 });
 
-test('Worker 主站预检与真实生成、来源限制、摘要验证和独立限流前缀', async () => {
+test('Worker 主站与官方镜像预检与真实生成、来源限制、摘要验证和独立限流前缀', async () => {
   assert.equal((await worker.fetch(request(facts(), origin, 'OPTIONS'), env())).status, 204);
+  const mirrorPreflight = await worker.fetch(request(facts(), mirrorOrigin, 'OPTIONS'), env());
+  assert.equal(mirrorPreflight.status, 204);
+  assert.equal(mirrorPreflight.headers.get('Access-Control-Allow-Origin'), mirrorOrigin);
+  assert.equal(
+    (await worker.fetch(request(facts(), 'https://chenxuan520.github.io', 'OPTIONS'), env()))
+      .status,
+    403,
+  );
   assert.equal(
     (await worker.fetch(request(facts(), 'https://chenxuan520.github.io'), env())).status,
     403,
@@ -349,6 +368,10 @@ test('Worker 主站预检与真实生成、来源限制、摘要验证和独立�
     (await worker.fetch(request(facts(), 'https://untrusted.example'), env())).status,
     403,
   );
+  const mirrorResult = await worker.fetch(request(facts(), mirrorOrigin), env());
+  assert.equal(mirrorResult.status, 200);
+  assert.equal(mirrorResult.headers.get('Access-Control-Allow-Origin'), mirrorOrigin);
+  assert.deepEqual(await mirrorResult.json(), { appraisal: aiAppraisal });
   let key;
   let calls = 0;
   const service = env(async (model, options) => {

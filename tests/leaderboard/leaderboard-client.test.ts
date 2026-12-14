@@ -1,11 +1,15 @@
 import { createFactsSeal } from '../../src/leaderboard/leaderboard-integrity.ts';
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { leaderboardAvailable } from '../../src/leaderboard/leaderboard-availability.ts';
+import {
+  leaderboardApiBase,
+  leaderboardAvailable,
+} from '../../src/leaderboard/leaderboard-availability.ts';
 import {
   LeaderboardClient,
   LeaderboardError,
   canSubmitLeaderboardScore,
+  leaderboardErrorMessage,
 } from '../../src/leaderboard/leaderboard-client.ts';
 import {
   extractLeaderboardFacts,
@@ -14,6 +18,7 @@ import {
 import { freshSave } from '../../src/core/progress.ts';
 
 const origin = 'https://xiuxian.011203.xyz';
+const mirrorOrigin = 'https://xiuxian.androidftp.top';
 const entry: LeaderboardEntry = {
   name: '青岚客',
   score: 2500,
@@ -33,20 +38,27 @@ function facts() {
 const errorCode = (code: string) => (error: unknown) =>
   error instanceof LeaderboardError && error.code === code;
 
-test('排行榜只准官网和精确本机同源预览，分发站点及非法来源零请求', async () => {
+test('排行榜只准官网、镜像站和精确本机同源预览，其他分发站点及非法来源零请求', async () => {
   for (const allowed of [
     origin,
+    mirrorOrigin,
     'http://localhost:5173',
     'https://127.0.0.1:5173',
     'http://[::1]:5173',
   ])
     assert.equal(leaderboardAvailable(allowed), true, allowed);
+  assert.equal(leaderboardApiBase(origin), '');
+  assert.equal(leaderboardApiBase('http://localhost:5173'), '');
+  assert.equal(leaderboardApiBase(mirrorOrigin), origin);
   for (const blocked of [
     '',
     'invalid',
     origin + '/path',
+    mirrorOrigin + '/path',
     'https://xiuxian.011203.xyz.evil.example',
+    'https://xiuxian.androidftp.top.evil.example',
     'http://xiuxian.011203.xyz',
+    'http://xiuxian.androidftp.top',
     'https://chenxuan520.github.io',
     'https://preview.pages.dev',
     'file:///game/index.html',
@@ -284,4 +296,86 @@ test('关闭开关后客户端零查询与上传，身份握手中关闭也不�
     errorCode('cancelled'),
   );
   assert.equal(calls, 1);
+});
+
+test('镜像站走显式跨域官网接口、不带 Cookie 且以本机令牌完成 428 一次握手', async () => {
+  const token = 'c'.repeat(64);
+  const store = new Map<string, string>();
+  const requests: Array<{ url: string; init?: RequestInit }> = [];
+  const client = new LeaderboardClient({
+    origin: mirrorOrigin,
+    storage: () => ({
+      getItem: (k) => store.get(k) ?? null,
+      setItem: (k, v) => {
+        store.set(k, v);
+      },
+    }),
+    fetcher: async (url, init) => {
+      requests.push({ url: String(url), init });
+      if (init?.method === 'GET') return Response.json(empty);
+      if (requests.filter((r) => r.init?.method === 'POST').length === 1) {
+        return Response.json({ error: 'identity-required', ownerToken: token }, { status: 428 });
+      }
+      return Response.json({ version: 1, status: 'saved', entry });
+    },
+  });
+
+  const board = await client.read(new AbortController().signal);
+  assert.equal(board.entries.length, 0);
+  assert.equal(requests[0].url, `${origin}/api/leaderboard?self=1`);
+  assert.equal(requests[0].init?.credentials, 'omit');
+  assert.equal(new Headers(requests[0].init?.headers).has('X-Qinglan-Rank-Owner'), false);
+
+  const submitted = await client.submit(entry.name, facts(), new AbortController().signal);
+  assert.equal(submitted.status, 'saved');
+  assert.equal(store.get('qinglan-rank-owner-v1'), token);
+  const posts = requests.filter((r) => r.init?.method === 'POST');
+  assert.equal(posts.length, 2);
+  assert.equal(posts[0].url, `${origin}/api/leaderboard`);
+  assert.equal(posts[0].init?.credentials, 'omit');
+  assert.equal(new Headers(posts[0].init?.headers).has('X-Qinglan-Rank-Owner'), false);
+  assert.equal(new Headers(posts[1].init?.headers).get('X-Qinglan-Rank-Owner'), token);
+
+  await client.read(new AbortController().signal);
+  const reads = requests.filter((r) => r.init?.method === 'GET');
+  assert.equal(new Headers(reads[1].init?.headers).get('X-Qinglan-Rank-Owner'), token);
+
+  const badClient = new LeaderboardClient({
+    origin: mirrorOrigin,
+    storage: () => ({
+      getItem: () => null,
+      setItem: () => {
+        throw new Error('quota');
+      },
+    }),
+    fetcher: async () =>
+      Response.json({ error: 'identity-required', ownerToken: token }, { status: 428 }),
+  });
+  await assert.rejects(
+    badClient.submit(entry.name, facts(), new AbortController().signal),
+    errorCode('identity-required'),
+  );
+  const invalidTokenClient = new LeaderboardClient({
+    origin: mirrorOrigin,
+    storage: () => ({ getItem: () => null, setItem: () => {} }),
+    fetcher: async () =>
+      Response.json({ error: 'identity-required', ownerToken: 'short' }, { status: 428 }),
+  });
+  await assert.rejects(
+    invalidTokenClient.submit(entry.name, facts(), new AbortController().signal),
+    errorCode('identity-required'),
+  );
+  const officialMsg = leaderboardErrorMessage(
+    new LeaderboardError('identity-required'),
+    true,
+    origin,
+  );
+  assert.match(officialMsg, /Cookie/);
+  const mirrorMsg = leaderboardErrorMessage(
+    new LeaderboardError('identity-required'),
+    true,
+    mirrorOrigin,
+  );
+  assert.match(mirrorMsg, /本地存储/);
+  assert.doesNotMatch(mirrorMsg, /Cookie/);
 });

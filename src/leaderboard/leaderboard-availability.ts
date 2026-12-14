@@ -1,12 +1,16 @@
 import { STANDALONE } from '../core/build-mode.ts';
-import { GAME_SITE_URL } from '../core/setting.ts';
+import { GAME_MIRROR_ORIGINS, GAME_SITE_URL } from '../core/setting.ts';
 
-// 本机预览只请求自己的相对接口；分发站点和单机版不请求排行榜服务。
+export function isMirrorOrigin(origin: string): boolean {
+  return (GAME_MIRROR_ORIGINS as readonly string[]).includes(origin);
+}
+
+// 官网与本机预览走同源相对接口，镜像站走显式跨域官网接口；其他分发站点与单机版关闭。
 export function leaderboardAvailable(
   origin = typeof location === 'undefined' ? '' : location.origin,
 ) {
   if (STANDALONE) return false;
-  if (origin === new URL(GAME_SITE_URL).origin) return true;
+  if (origin === new URL(GAME_SITE_URL).origin || isMirrorOrigin(origin)) return true;
   try {
     const url = new URL(origin);
     return (
@@ -17,4 +21,11 @@ export function leaderboardAvailable(
   } catch {
     return false;
   }
+}
+
+export function leaderboardApiBase(
+  origin = typeof location === 'undefined' ? '' : location.origin,
+): string {
+  if (STANDALONE || !isMirrorOrigin(origin)) return '';
+  return new URL(GAME_SITE_URL).origin;
 }

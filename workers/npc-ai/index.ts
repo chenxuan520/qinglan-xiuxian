@@ -27,6 +27,7 @@ import {
   DEBUG_SETTINGS,
   TEA_STORY_IMAGE_SETTINGS,
   TEA_STORY_SETTINGS,
+  GAME_MIRROR_ORIGINS,
   GAME_SITE_URL,
   JOURNEY_APPRAISAL_SETTINGS,
 } from '../../src/core/setting.ts';
@@ -581,6 +582,7 @@ export default {
     if (
       path === JOURNEY_APPRAISAL_SETTINGS.path &&
       origin !== new URL(GAME_SITE_URL).origin &&
+      !(GAME_MIRROR_ORIGINS as readonly string[]).includes(origin) &&
       !localOrigin(new URL(origin))
     )
       return fail('origin', 403, '此来源使用本地评语。');

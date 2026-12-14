@@ -235,7 +235,7 @@ npm run deploy:npc-ai -- --var DEBUG_MODE_ENABLED:false
 
 `workers/leaderboard/` 是独立 Cloudflare Worker，正式榜单页面位于 `/leaderboard/`，管理页位于 `/leaderboard/admin/`，官网同源数据路由 `/api/leaderboard`，使用独立 D1 `qinglan-leaderboard`。`GET` 返回 `version: 1`、`limit: 100`、`minimumScore` 和公开榜单 `entries`（姓名、道果、品第、称号、模式、结局、更新时间）；不足一百名时门槛为0。按分数降序、更新时间升序、归一姓名升序排列，公开 GET 使用30秒短缓存，不创建匿名身份。
 
-设置和履历只提供另开榜单页的链接；游戏内署名小表单仅由落幕或离界确认页的单个全宽「留名万魂幡」按钮进入，没有「稍后」。资格只在 `pendingReincarnation` 或 `journeyEnded` 时异步核实，单纯通终关、成仙仍可游玩时不查询/邀请。要求严格超过自己的历史最高成绩并进入前百；关闭表单、读榜失败或提交失败返回原页面后恢复唯一入口，不再查询或重复提示。提交成功清除本世入口，下一世重新核实。前端开关关闭后不查询、不提示、不上传，仅官网与本机同源预览可用，其他部署及单机版不请求官网服务。选择留名才加载表单并发起 `POST {version: 1, name, facts, seal: {v, h}}`；迟到响应、换世、关设置都不能重新打开界面。
+设置和履历只提供另开榜单页的链接；游戏内署名小表单仅由落幕或离界确认页的单个全宽「留名万魂幡」按钮进入，没有「稍后」。资格只在 `pendingReincarnation` 或 `journeyEnded` 时异步核实，单纯通终关、成仙仍可游玩时不查询/邀请。要求严格超过自己的历史最高成绩并进入前百；关闭表单、读榜失败或提交失败返回原页面后恢复唯一入口，不再查询或重复提示。提交成功清除本世入口，下一世重新核实。前端开关关闭后不查询、不提示、不上传，仅官网、显式镜像站（`GAME_MIRROR_ORIGINS`）与本机同源预览可用，其他部署及单机版不请求官网服务。选择留名才加载表单并发起 `POST {version: 1, name, facts, seal: {v, h}}`；迟到响应、换世、关设置都不能重新打开界面。
 
 万魂幡的落幕资格提示以页面可见且无战斗、锁档或其他提示为准，不额外依赖 `document.hasFocus()`。正常一世只查询一次；首次查询失败后，在仍停留于可提示页面时，等待至少1.5秒仅重试一次，持续失败后显示原因、保存此世存档按钮和手动重新核验；按需模块加载失败同样提供这三个入口，不再静默卡住本世种子。关闭、轮回或切换存档会清除待重试状态。资格规则仍要求超过自己的历史最高并进入前百，不自动提交成绩，也不阻塞落幕和轮回。带完整性异常的导入文件在覆盖前说明本世留名限制，测试开放时按服务器准入放行；确认时重核且防止关闭后的迟到写入。
 
@@ -259,9 +259,9 @@ npm run deploy:npc-ai -- --var DEBUG_MODE_ENABLED:false
 
 姓名按 NFKC、首尾及连续空白、大小写归一为唯一键，显示名保留规范后的写法，限1–24个 Unicode 码点。首次有效 POST 缺少匿名 Cookie 时返回 `428 identity-required`，只设置一年期 `__Host-qinglan-rank-owner`（256位随机值、Secure、HttpOnly、SameSite=Strict、Path=/），不写 D1；客户端仅以同一正文自动重试一次，Cookie 不可用时停止。同一持有者的后续提交通过同一条原子 SQL 选择最高旧记录的首次确认姓名，只更新更高分；即使请求换名或并发提交也不插入另一行。首次占名仍受归一姓名唯一键约束。低分或重复提交不降低记录；不重算或清理已有历史成绩。`GET ?self=1` 在同一次读榜中仅为当前Cookie返回 `self`（可在前百以外），不建立Cookie，`Cache-Control: no-store`、`Vary: Cookie`且绕过Cache API；公开GET仍只有公开字段与30秒缓存，不返回身份散列。独立 `qinglan-leaderboard-profile-v1` 仅记服务端确认的姓名和最高分，不存Cookie或人物进度；确认当前匿名持有者后姓名只读，Cookie丢失时仅预填而不假定持有旧名。清除网站数据不能自动认领旧名，Cookie 值及原始 IP 不写日志或公开响应。
 
-POST 限同源 JSON，正文流上限16,384字节；原生 `SUBMIT_LIMITER` 按 Cloudflare 可信 IP 的 SHA-256 限约12次/60秒，包含身份握手，属于同机房近似频控，不承诺严格全局配额。写入在 D1 batch 事务中重新核对前百门槛；平分不挤入，不合格不占用姓名，已有姓名落榜后保留记录以防被别人重新认领。成功返回 `saved` 或 `unchanged`；错误使用 `invalid-input`、`identity-required`、`name-taken`、`not-qualified`、`rate-limited`、`blocked`（403，姓名或匿名身份被屏蔽）或 `unavailable`，排行榜故障不影响本地存档、奖励或轮回。
+POST 可用来源见 `workers/leaderboard/wrangler.jsonc` 的 `ALLOWED_ORIGINS`（官网同源与 `GAME_MIRROR_ORIGINS` 镜像域名；管理页 `/leaderboard/admin/*` 仍严格限官网同源），官网走 `__Host-qinglan-rank-owner` HttpOnly Cookie，显式镜像站走无 Cookie 跨域（`credentials: 'omit'`＋本机键 `qinglan-rank-owner-v1` / 请求头 `X-Qinglan-Rank-Owner`，首次 `428` 在 JSON `ownerToken` 返回令牌后重试一次），共享同一 D1 与匿名身份散列口径；正文流上限16,384字节；原生 `SUBMIT_LIMITER` 按 Cloudflare 可信 IP 的 SHA-256 限约12次/60秒，包含身份握手，属于同机房近似频控，不承诺严格全局配额。写入在 D1 batch 事务中重新核对前百门槛；平分不挤入，不合格不占用姓名，已有姓名落榜后保留记录以防被别人重新认领。成功返回 `saved` 或 `unchanged`；错误使用 `invalid-input`、`identity-required`、`name-taken`、`not-qualified`、`rate-limited`、`blocked`（403，姓名或匿名身份被屏蔽）或 `unavailable`，排行榜故障不影响本地存档、奖励或轮回。
 
-劫海榜复用同一 Worker 与匿名身份：`GET/POST /api/leaderboard/endless`，独立 D1 表 `endless_board`（迁移 `0003_endless.sql`）。POST 正文固定为 `{version:1, record:{round, seconds, bosses, start}}`，服务端校验 `1 ≤ round ≤ 1000`、`1 ≤ start ≤ round`、`0 ≤ seconds ≤ 360000`、`0 ≤ bosses ≤ (round−start+1)×7` 且 `seconds ≥ (round−start)×20`；无 Cookie 返回 428，未在万魂幡留名返回 409 `unnamed`，被屏蔽返回 403 `blocked`。以 `owner_hash` 为主键只保留更优成绩（轮次优先、同轮坚持时间优先），读取时按 `name_key` 连接 `leaderboard` 并排除屏蔽，公开前 100 条按 `round DESC, seconds DESC, updated_at ASC` 排列；`GET ?self=1` 附带本人且 `no-store`，公开 GET 使用30秒缓存，提交与管理端删除/屏蔽后清理劫海缓存键。客户端在结算时按「排行榜开启且可用、本机有万魂幡署名、存档未篡改、本次成绩优于 `qinglan-endless-uploaded`」自动上传，不弹窗、不要求确认；上传状态只记独立本机键，不读写人物存档、不改续局。劫海榜只存在于官网，其他部署与单机版不请求该服务。
+劫海榜复用同一 Worker 与匿名身份：`GET/POST /api/leaderboard/endless`，独立 D1 表 `endless_board`（迁移 `0003_endless.sql`）。POST 正文固定为 `{version:1, record:{round, seconds, bosses, start}}`，服务端校验 `1 ≤ round ≤ 1000`、`1 ≤ start ≤ round`、`0 ≤ seconds ≤ 360000`、`0 ≤ bosses ≤ (round−start+1)×7` 且 `seconds ≥ (round−start)×20`；无匿名身份返回 428（官网发 Cookie，显式镜像站返回 ownerToken），未在万魂幡留名返回 409 `unnamed`，被屏蔽返回 403 `blocked`。以 `owner_hash` 为主键只保留更优成绩（轮次优先、同轮坚持时间优先），读取时按 `name_key` 连接 `leaderboard` 并排除屏蔽，公开前 100 条按 `round DESC, seconds DESC, updated_at ASC` 排列；`GET ?self=1` 附带本人且 `no-store`，公开 GET 使用30秒缓存，提交与管理端删除/屏蔽后清理劫海缓存键。客户端在结算时按「排行榜开启且可用、本机有万魂幡署名、存档未篡改、本次成绩优于 `qinglan-endless-uploaded`」自动上传，不弹窗、不要求确认；上传状态只记独立本机键，不读写人物存档、不改续局。劫海榜仅在官网与显式镜像站启用，其他部署与单机版不请求该服务。
 
 榜单与管理界面由同一 Worker 提供正式 HTML、独立 CSS/JS，不新增游戏 HTML 入口、不并入首屏、离线清单或单机包。公开页只读排行榜、不读取游戏存档、不自动上传；先读取独立本机偏好，关闭时不查询，可主动开启。支持浏览器返回缓存恢复、跨窗口开关和失败重试，不自动循环请求。所有姓名以 textContent 渲染。
 
@@ -343,6 +343,14 @@ npm run deploy:cloudflare
 
 不同网址的浏览器存档独立。迁移时先在原网址的设置中导出存档，再到新网址的设置中导入。
 
+## EdgeOne Makers · 国内镜像站
+
+经用户确认补充腾讯云 EdgeOne Makers 纯静态国内镜像：[xiuxian.androidftp.top](https://xiuxian.androidftp.top/)（`makers-workspace` / `zone-3yllcgojtew2`，`Free` 套餐，中国大陆可用区 `chinese-mainland`）。
+
+- 构建与恢复链路与官网同口径：`build:edgeone` 以根路径 `/` 与 `VITE_STRONG_AI=1` 构建到独立目录 `artifacts/edgeone/public` 并执行 `size:check`；`deploy:edgeone` 依次调用 `restore-promo-video.ts` 与 `restore-ai-weights.ts` 填充 `media/` 与 `ai/`（避免污染本机预览 `dist/` 或仓库根目录），再运行 `edgeone makers deploy ./public -n qinglan-xiuxian -a chinese-mainland -e production`。
+- `src/core/setting.ts` 通过 `GAME_MIRROR_ORIGINS` 声明允许的官方镜像来源（`https://xiuxian.androidftp.top`），与主站共用的三组 Cloudflare Worker 后端（`workers/npc-ai`、`workers/house-ads`、`workers/leaderboard`）已在各自 `ALLOWED_ORIGINS` 中放行该来源：`guide-film.ts` 在镜像站同源读取 `/media/qinglan-promo-30s.mp4`，`leaderboard`、`npc-ai`、`house-ads` 与 `journey-appraisal-ai.ts` 从镜像站直接跨域请求既有 Cloudflare 后端，`leaderboard/admin/*` 与 `ads/admin/*` 仍严格仅限官网同源。
+- **自动发布**：推送 `master` 后，`.github/workflows/edgeone.yml`（可手动 `workflow_dispatch`）与 Cloudflare / Pages 发布并行。配置仓库 Secret `EDGEONE_PAGES_API_TOKEN` 后自动构建并直传 EdgeOne；未配置 Secret 时工作流安全跳过不阻断其他部署。本地使用已登录 CLI 重发时需提供 `QINGLAN_AI_WEIGHTS_URL` / `QINGLAN_MACRO_AI_WEIGHTS_URL` 或指向本地导出权重的 `QINGLAN_AI_WEIGHTS_FILE` / `QINGLAN_MACRO_AI_WEIGHTS_FILE`。
+
 ### 广告授权文件（已停用）
 
 Google AdSense 已停用，仓库不再提供 `ads.txt`：根域验证 Worker `qinglan-ads-verify`（`workers/ads-verify/`）与官网 `/ads.txt` 路由均已从仓库删除，house-ads 重新部署后官网与旧广告域名停止返回该文件。若 Cloudflare 控制台仍保留该 Worker 或旧路由，请手动删除；根域重定向规则里的 `/ads.txt` 排除项也可一并移除。发布商 ID 与广告位仍在广告管理后台配置。
@@ -385,11 +393,11 @@ npm run check:npc-ai
 npm run deploy:npc-ai
 ```
 
-留影评语复用同一 Worker 与原生 `AI` binding，独立使用 `@cf/zai-org/glm-4.7-flash`，并关闭思考（`chat_template_kwargs: { enable_thinking: false }`），不改变 NPC 文字模型；参数集中在 `JOURNEY_APPRAISAL_SETTINGS`。`POST /journey-appraisal` 仅允许官网及本机开发来源，GitHub Pages 与独立预览直接用前端兜底；其他现有 NPC 接口的来源规则不变。输入上限 4096 字节，严格校验封闭字段、成就 / 牵挂枚举和事实一致性，拒绝任意提示、整份存档及未知字段。`NPC_LIMITER` 用独立 `journey:<ip>` 键限流，和闲谈不共用同一个计数键。每次推理最多 8 秒，最多 3 次尝试，客户端最多等待 30 秒；长度、题名数组或牵挂字段不合约时，带上次草稿与实际字数重试；关闭面板取消请求。接口用 `response_format: { type: 'json_object' }` 约束 JSON 输出（模型直接返回对象时按同一套规则序列化校验），并给出由真实事实生成的本地参考。模型输出题名、结局、成果和牵挂四个字段；提示词给出一组山河意象（灯尽、霜寒、雷歇、刀光、仙关云散），题名为 2–10 个汉字的成品题名；无牵挂事实时牵挂字段必须为空字符串且正文不得写孤身、独行等词，有事实时才写对应句，不以缺项说明充当正文。成品校验拒绝「尚无记载」「缘簿留白」等资料说明或由缺项推断的孤独。正文 30–80 字，不强制三段或凑字数。Worker 兼容完整 JSON 的单层代码围栏及字段排版空白，拒绝额外说明；缺句末时补句号，尾部逗号等改为句号，不裁切语义。规范化后仍检查每段长度与汉字内容、全文长度、纯文本及明显事实矛盾，合成题名 / 正文，失败时前端自动选择组合式本地评语。输出失败的响应附固定 `outputIssue` 诊断码，不附模型正文或事实摘要。极限身陨时，结局句必须明确身陨，已过秘境仅作为此前战绩；服务端与客户端拒绝只有含糊落幕、否认死亡或圆满收官的评语，事实纠正重试同样明确这一要求。本地兜底在所有长短结局版本前保留「此世身陨。」。AI 成功结果只保存在当前页面的最多 16 项内存缓存中，按完整事实摘要区分，不改存档 schema。图片仍由 Canvas 本地生成；日志不记录摘要或生成正文，前端没有密钥。
+留影评语复用同一 Worker 与原生 `AI` binding，独立使用 `@cf/zai-org/glm-4.7-flash`，并关闭思考（`chat_template_kwargs: { enable_thinking: false }`），不改变 NPC 文字模型；参数集中在 `JOURNEY_APPRAISAL_SETTINGS`。`POST /journey-appraisal` 仅允许官网、显式镜像站（`GAME_MIRROR_ORIGINS`）及本机开发来源，GitHub Pages 与独立预览直接用前端兜底；其他现有 NPC 接口的来源规则不变。输入上限 4096 字节，严格校验封闭字段、成就 / 牵挂枚举和事实一致性，拒绝任意提示、整份存档及未知字段。`NPC_LIMITER` 用独立 `journey:<ip>` 键限流，和闲谈不共用同一个计数键。每次推理最多 8 秒，最多 3 次尝试，客户端最多等待 30 秒；长度、题名数组或牵挂字段不合约时，带上次草稿与实际字数重试；关闭面板取消请求。接口用 `response_format: { type: 'json_object' }` 约束 JSON 输出（模型直接返回对象时按同一套规则序列化校验），并给出由真实事实生成的本地参考。模型输出题名、结局、成果和牵挂四个字段；提示词给出一组山河意象（灯尽、霜寒、雷歇、刀光、仙关云散），题名为 2–10 个汉字的成品题名；无牵挂事实时牵挂字段必须为空字符串且正文不得写孤身、独行等词，有事实时才写对应句，不以缺项说明充当正文。成品校验拒绝「尚无记载」「缘簿留白」等资料说明或由缺项推断的孤独。正文 30–80 字，不强制三段或凑字数。Worker 兼容完整 JSON 的单层代码围栏及字段排版空白，拒绝额外说明；缺句末时补句号，尾部逗号等改为句号，不裁切语义。规范化后仍检查每段长度与汉字内容、全文长度、纯文本及明显事实矛盾，合成题名 / 正文，失败时前端自动选择组合式本地评语。输出失败的响应附固定 `outputIssue` 诊断码，不附模型正文或事实摘要。极限身陨时，结局句必须明确身陨，已过秘境仅作为此前战绩；服务端与客户端拒绝只有含糊落幕、否认死亡或圆满收官的评语，事实纠正重试同样明确这一要求。本地兜底在所有长短结局版本前保留「此世身陨。」。AI 成功结果只保存在当前页面的最多 16 项内存缓存中，按完整事实摘要区分，不改存档 schema。图片仍由 Canvas 本地生成；日志不记录摘要或生成正文，前端没有密钥。
 
 `check:npc-ai` 先创建输出目录，再将 Wrangler 类型生成到忽略提交的 `artifacts/npc-ai-env.d.ts`，并用独立 tsconfig 检查 Worker。`.github/workflows/npc-ai.yml` 在 `master` 的 NPC Worker 代码、`src/`、根依赖或 TypeScript 配置及该工作流变化时，自动执行 `npm run deploy:npc-ai`，也可手动运行；沿用 `--keep-vars` 与现有密钥，不重置调试开关。Worker 与 Cloudflare Pages 独立发布，不等待游戏测试门禁。更换对话地址时可在构建环境配置 `VITE_NPC_AI_URL`，默认域名、模型、前后端超时、消息和历史长度、输出参数集中在 `src/core/setting.ts`，镇民换代年限及百年城景间隔也在该文件。域名绑定、CORS 和边缘限流在 Worker 的 `wrangler.jsonc`。
 
-服务端按 `Origin` 完整匹配公网来源：`https://xiuxian.011203.xyz`、`https://chenxuan520.github.io`。本地另允许 `localhost`、`127.0.0.1`、`[::1]` 的 HTTP / HTTPS 任意合法端口（含默认端口），不用逐个加入白名单。拒绝其他 Pages / GitHub 站点、后缀相似域名、混入路径或凭据的来源、多个来源、`null` 或缺失来源。除公开聚合监控 GET 外，所有路由（包括 `/health` 与预检）先校验来源，不通过时返回空的 403，不读取请求体、不调用 AI，也不返回 CORS 放行头。白名单配置空项不会放行无来源请求。部署新的游戏域名时同步更新 `ALLOWED_ORIGINS`；浏览器自动携带来源，手动健康检查也需带允许的 `Origin`。来源检查用于限制其他网页调用，非浏览器脚本可伪造该请求头，不能替代限流或身份认证。请求体最多 8 KB，玩家消息最多 200 字，历史最多六条；对白按来源 IP 每 60 秒允许 12 次请求，配图独立限制为 2 次，限流是边缘节点级保护，不是登录认证。普通闲谈的模型输出最多 512 tokens，关闭深度思考以保证短对白响应，只展示最终回答，Worker 推理超时 12 秒，客户端 20 秒；失败回退本地台词，不自动重试普通闲谈。关闭对话会取消请求并通知上游，返回文本用 DOM 文本节点展示，不能执行 HTML 或修改游戏存档。
+服务端按 `Origin` 完整匹配公网来源：`https://xiuxian.011203.xyz`、`https://chenxuan520.github.io`、`https://xiuxian.androidftp.top`。本地另允许 `localhost`、`127.0.0.1`、`[::1]` 的 HTTP / HTTPS 任意合法端口（含默认端口），不用逐个加入白名单。拒绝其他 Pages / GitHub 站点、后缀相似域名、混入路径或凭据的来源、多个来源、`null` 或缺失来源。除公开聚合监控 GET 外，所有路由（包括 `/health` 与预检）先校验来源，不通过时返回空的 403，不读取请求体、不调用 AI，也不返回 CORS 放行头。白名单配置空项不会放行无来源请求。部署新的游戏域名时同步更新 `ALLOWED_ORIGINS`；浏览器自动携带来源，手动健康检查也需带允许的 `Origin`。来源检查用于限制其他网页调用，非浏览器脚本可伪造该请求头，不能替代限流或身份认证。请求体最多 8 KB，玩家消息最多 200 字，历史最多六条；对白按来源 IP 每 60 秒允许 12 次请求，配图独立限制为 2 次，限流是边缘节点级保护，不是登录认证。普通闲谈的模型输出最多 512 tokens，关闭深度思考以保证短对白响应，只展示最终回答，Worker 推理超时 12 秒，客户端 20 秒；失败回退本地台词，不自动重试普通闲谈。关闭对话会取消请求并通知上游，返回文本用 DOM 文本节点展示，不能执行 HTML 或修改游戏存档。
 
 茶馆首次听书优先讲述 `src/town/local-tea-stories.ts` 的陆迟《不系舟》篇，联网版、离线访问与单机版共用同一正文，不调用AI或配图；在正文成功显示且面板仍有效后，才由 `tea-story-memory.ts` 写入独立本机键 `qinglan-tea-luchi-heard-v1`。取消、关闭、脱离DOM和被新一回替代的回调不标记；轮回不清此键，储存被拒时只记当前页面。之后单机轮换另外三篇本地旧闻，联网版按原规则请求新故事。
 
@@ -720,7 +728,7 @@ Worker 现有日志为抽样保留，补充原因码不改变采样率，也不�
 
 ### 青岚码头与本世折寿（存档40）
 
-万魂幡传闻在功能启用时与其他传闻一起抽选三条，不保底出现或固定首条。坊市周边以现有镇魂幡图集提供原生新标签页榜单链接，仅在官网/本地在线版且偏好开启时显示；挂载与行走不请求排行榜，单机版不显示。入口位于装饰地图的 `aria-hidden` 之外，跳过场景行走的指针拦截，保留键盘访问；弹窗/加载时隐藏，不新增存档字段。
+万魂幡传闻在功能启用时与其他传闻一起抽选三条，不保底出现或固定首条。坊市周边以现有镇魂幡图集提供原生新标签页榜单链接，仅在官网、显式镜像站或本地在线版且偏好开启时显示；挂载与行走不请求排行榜，单机版不显示。入口位于装饰地图的 `aria-hidden` 之外，跳过场景行走的指针拦截，保留键盘访问；弹窗/加载时隐藏，不新增存档字段。
 
 `dock-rumors.ts` 共用 `curioConsignmentAt` 和拍卖实际槽位算法做只读预告；`dock-ui.ts` 随城镇按需加载并在内存固定同次到访的三条传闻，不新增偏好或缓存存储。渔夫职业 `fisher` 映射活动 `fishing`，沿用主动活动的 clone→writeSave→apply 事务和边界结算；写入失败不应用候选，重试沿用既有重新抽取语义。
 

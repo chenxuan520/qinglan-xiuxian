@@ -5,7 +5,12 @@ import {
   type JourneyAppraisalFacts,
 } from './journey-appraisal.ts';
 import { validJourneyAppraisal } from './journey-appraisal-ai-protocol.ts';
-import { GAME_SITE_URL, JOURNEY_APPRAISAL_SETTINGS, NPC_AI_SETTINGS } from '../core/setting.ts';
+import {
+  GAME_MIRROR_ORIGINS,
+  GAME_SITE_URL,
+  JOURNEY_APPRAISAL_SETTINGS,
+  NPC_AI_SETTINGS,
+} from '../core/setting.ts';
 
 const cache = new Map<string, JourneyAppraisal>();
 const baseUrl = STANDALONE
@@ -13,7 +18,11 @@ const baseUrl = STANDALONE
   : (import.meta.env?.VITE_NPC_AI_URL || NPC_AI_SETTINGS.baseUrl).replace(/\/$/, '');
 export function journeyAppraisalAiOrigin(origin: string) {
   if (STANDALONE) return false;
-  if (origin === new URL(GAME_SITE_URL).origin) return true;
+  if (
+    origin === new URL(GAME_SITE_URL).origin ||
+    (GAME_MIRROR_ORIGINS as readonly string[]).includes(origin)
+  )
+    return true;
   try {
     const url = new URL(origin);
     return (

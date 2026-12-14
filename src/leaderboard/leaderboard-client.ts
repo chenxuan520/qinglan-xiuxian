@@ -1,6 +1,10 @@
 import { rememberLeaderboardProfile } from './leaderboard-profile.ts';
 import { createFactsSeal } from './leaderboard-integrity.ts';
-import { leaderboardAvailable } from './leaderboard-availability.ts';
+import {
+  isMirrorOrigin,
+  leaderboardApiBase,
+  leaderboardAvailable,
+} from './leaderboard-availability.ts';
 import {
   LEADERBOARD_MAX_BYTES,
   LEADERBOARD_VERSION,
@@ -33,10 +37,14 @@ export class LeaderboardError extends Error {
 export interface LeaderboardClientOptions {
   origin?: string;
   fetcher?: typeof fetch;
+  storage?: () => Pick<Storage, 'getItem' | 'setItem'>;
   timeoutMs?: number;
   enabled?(): boolean;
 }
 const RESPONSE_LIMIT = 65536;
+const OWNER_TOKEN_KEY = 'qinglan-rank-owner-v1';
+const OWNER_TOKEN_HEADER = 'X-Qinglan-Rank-Owner';
+const OWNER_TOKEN_PATTERN = /^[a-f0-9]{64}$/;
 const errors: readonly string[] = [
   'invalid-input',
   'name-taken',
@@ -153,22 +161,37 @@ export class LeaderboardClient {
       controller.abort();
       rejectCancelled(new LeaderboardError('timeout'));
     }, this.options.timeoutMs ?? 8000);
+    const origin = this.options.origin ?? (typeof location === 'undefined' ? '' : location.origin);
+    const apiBase = leaderboardApiBase(origin);
+    const crossOrigin = apiBase !== '';
+    const storage = this.options.storage ?? (() => localStorage);
     const work = async () => {
-      // 身份Cookie握手只有一次重发机会，整个操作共用同一个超时预算。
+      // 身份Cookie/令牌握手只有一次重发机会，整个操作共用同一个超时预算。
       for (let attempt = 0; attempt < 2; attempt++) {
         if (controller.signal.aborted || !this.available()) throw new LeaderboardError('cancelled');
+        const requestHeaders: Record<string, string> = {};
+        if (body !== undefined) requestHeaders['Content-Type'] = 'application/json';
+        if (crossOrigin) {
+          try {
+            const token = storage().getItem(OWNER_TOKEN_KEY);
+            if (token && OWNER_TOKEN_PATTERN.test(token))
+              requestHeaders[OWNER_TOKEN_HEADER] = token;
+          } catch {
+            /* 本机存储不可用时仍尝试匿名读榜或触发 428 说明。 */
+          }
+        }
+        const requestInit: RequestInit = {
+          method: body === undefined ? 'GET' : 'POST',
+          ...(Object.keys(requestHeaders).length ? { headers: requestHeaders } : {}),
+          ...(body === undefined ? {} : { body }),
+          credentials: crossOrigin ? 'omit' : 'same-origin',
+          cache: 'no-store',
+          redirect: 'error',
+          signal: controller.signal,
+        };
         const response = await (this.options.fetcher ?? fetch)(
-          body === undefined ? path + '?self=1' : path,
-          {
-            method: body === undefined ? 'GET' : 'POST',
-            ...(body === undefined
-              ? {}
-              : { headers: { 'Content-Type': 'application/json' }, body }),
-            credentials: 'same-origin',
-            cache: 'no-store',
-            redirect: 'error',
-            signal: controller.signal,
-          },
+          `${apiBase}${body === undefined ? path + '?self=1' : path}`,
+          requestInit,
         );
         const value = await readResponse(response, controller.signal);
         if (response.ok) return value;
@@ -184,8 +207,24 @@ export class LeaderboardClient {
           response.status === 428 &&
           code === 'identity-required' &&
           !attempt
-        )
+        ) {
+          if (!crossOrigin) continue;
+          const nextToken =
+            value &&
+            typeof value === 'object' &&
+            'ownerToken' in value &&
+            typeof value.ownerToken === 'string' &&
+            OWNER_TOKEN_PATTERN.test(value.ownerToken)
+              ? value.ownerToken
+              : null;
+          if (!nextToken) throw new LeaderboardError('identity-required');
+          try {
+            storage().setItem(OWNER_TOKEN_KEY, nextToken);
+          } catch {
+            throw new LeaderboardError('identity-required');
+          }
           continue;
+        }
         throw new LeaderboardError(code);
       }
       throw new LeaderboardError('identity-required');
@@ -217,13 +256,20 @@ export function canSubmitLeaderboardScore(board: LeaderboardBoard, score: number
     (board.entries.length < board.limit || score > board.minimumScore)
   );
 }
-export function leaderboardErrorMessage(error: unknown, writing = false) {
+export function leaderboardErrorMessage(
+  error: unknown,
+  writing = false,
+  origin = typeof location === 'undefined' ? '' : location.origin,
+) {
   const code = error instanceof LeaderboardError ? error.code : 'unavailable';
   if (code === 'invalid-input') return '请检查姓名后重试。';
   if (code === 'name-taken') return '这个名字已有人留名，请换一个。';
   if (code === 'rate-limited') return '请求过于频繁，请稍后再试。';
   if (code === 'not-qualified') return '道果尚未进入前百，可待修行有成后再留名。';
-  if (code === 'identity-required') return '暂时无法确认署名，请允许本站 Cookie 后重试。';
+  if (code === 'identity-required')
+    return isMirrorOrigin(origin)
+      ? '暂时无法确认署名，请允许本站本地存储后重试。'
+      : '暂时无法确认署名，请允许本站 Cookie 后重试。';
   if (code === 'blocked') return '该署名暂时无法提交排名。';
   if (code === 'unnamed') return '留名万魂幡后，劫海成绩将自动上榜。';
   if (code === 'timeout') return '请求超时，请重试。';

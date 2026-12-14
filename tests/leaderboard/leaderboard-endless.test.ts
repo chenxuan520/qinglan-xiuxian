@@ -339,3 +339,99 @@ test('公开GET写入30秒缓存，提交与管理端操作清除劫海缓存键
     store.close();
   }
 });
+
+test('镜像站劫海榜预检与无 Cookie 令牌提交复用同匿名身份且不污染公共缓存', async () => {
+  const mirror = 'https://xiuxian.androidftp.top';
+  const store = leaderboardStore();
+  const env = { ...store.env, ALLOWED_ORIGINS: `${origin},${mirror}` };
+  seedLeaderboard(store, '镜客', ownerHash, 2500);
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'caches');
+  const cached = new Map<string, Response>();
+  const ctx = {
+    waitUntil(p: Promise<unknown>) {
+      void p;
+    },
+  };
+  try {
+    Object.defineProperty(globalThis, 'caches', {
+      configurable: true,
+      value: {
+        default: {
+          async match(req: Request) {
+            return cached.get(req.url)?.clone();
+          },
+          async put(req: Request, res: Response) {
+            cached.set(req.url, res);
+          },
+          async delete(req: Request) {
+            cached.delete(req.url);
+          },
+        },
+      },
+    });
+    const opt = await worker.fetch(
+      new Request(url, { method: 'OPTIONS', headers: { Origin: mirror } }),
+      env,
+    );
+    assert.equal(opt.status, 204);
+    assert.equal(opt.headers.get('Access-Control-Allow-Origin'), mirror);
+
+    const noToken = await worker.fetch(
+      request(record(), { cookie: null, headers: { Origin: mirror } }),
+      env,
+    );
+    assert.equal(noToken.status, 428);
+    assert.equal(noToken.headers.get('set-cookie'), null);
+    assert.match((await noToken.json()).ownerToken, /^[a-f0-9]{64}$/);
+
+    const saved = await worker.fetch(
+      request(record(4, 150, 8, 1), {
+        cookie: null,
+        headers: { Origin: mirror, 'X-Qinglan-Rank-Owner': owner },
+      }),
+      env,
+    );
+    assert.equal(saved.status, 200);
+    assert.equal(saved.headers.get('Access-Control-Allow-Origin'), mirror);
+    assert.equal(store.endlessRows().length, 1);
+
+    const mirrorGet = await worker.fetch(
+      new Request(url, { headers: { Origin: mirror } }),
+      env,
+      ctx,
+    );
+    assert.equal(mirrorGet.status, 200);
+    assert.equal(mirrorGet.headers.get('Access-Control-Allow-Origin'), mirror);
+    assert.equal(cached.get(url)?.headers.get('Access-Control-Allow-Origin'), null);
+
+    const selfPreflight = await worker.fetch(
+      new Request(url + '?self=1', { method: 'OPTIONS', headers: { Origin: mirror } }),
+      env,
+    );
+    assert.equal(selfPreflight.status, 204);
+    assert.equal(selfPreflight.headers.get('Access-Control-Allow-Origin'), mirror);
+    assert.match(
+      selfPreflight.headers.get('Access-Control-Allow-Headers') ?? '',
+      /X-Qinglan-Rank-Owner/i,
+    );
+
+    const badPreflightQuery = await worker.fetch(
+      new Request(url + '?foo=1', { method: 'OPTIONS', headers: { Origin: mirror } }),
+      env,
+    );
+    assert.equal(badPreflightQuery.status, 404);
+
+    const selfGet = await worker.fetch(
+      new Request(url + '?self=1', {
+        headers: { Origin: mirror, 'X-Qinglan-Rank-Owner': owner },
+      }),
+      env,
+    );
+    assert.equal(selfGet.status, 200);
+    assert.equal((await selfGet.json()).self?.name, '镜客');
+  } finally {
+    if (previous) Object.defineProperty(globalThis, 'caches', previous);
+    else Reflect.deleteProperty(globalThis, 'caches');
+    store.close();
+  }
+});

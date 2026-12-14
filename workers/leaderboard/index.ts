@@ -18,12 +18,16 @@ import { leaderboardAdminApi } from './admin-api.ts';
 import { leaderboardPage } from './page.ts';
 
 export type LeaderboardWorkerEnv = Pick<LeaderboardEnv, 'DB' | 'SUBMIT_LIMITER'> &
-  Partial<Pick<LeaderboardEnv, 'ADMIN_AUTH' | 'LEGACY_SEAL_UNTIL'>>;
+  Partial<Pick<LeaderboardEnv, 'ADMIN_AUTH' | 'LEGACY_SEAL_UNTIL'>> & {
+    ALLOWED_ORIGINS?: string;
+  };
 const ORIGIN = 'https://xiuxian.011203.xyz';
 const PATH = '/api/leaderboard';
 const ENDLESS_PATH = ENDLESS_BOARD_PATH;
 const ENDLESS_LIMIT = ENDLESS_BOARD_LIMIT;
 export const OWNER_COOKIE = '__Host-qinglan-rank-owner';
+export const OWNER_HEADER = 'X-Qinglan-Rank-Owner';
+const OWNER_PATTERN = /^[a-f0-9]{64}$/;
 const PUBLIC_COLUMNS = 'display_name, score, grade, title, life_mode, ending, updated_at';
 interface RankingRow {
   display_name: string;
@@ -66,13 +70,97 @@ function ownerCookie(request: Request) {
     .map((part) => part.trim())
     .filter((part) => part.startsWith(OWNER_COOKIE + '='))
     .map((part) => part.slice(OWNER_COOKIE.length + 1));
-  return values.length === 1 && /^[a-f0-9]{64}$/.test(values[0]) ? values[0] : null;
+  return values.length === 1 && OWNER_PATTERN.test(values[0]) ? values[0] : null;
 }
-function newOwnerCookie() {
-  const owner = Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>
+function ownerHeader(request: Request) {
+  const value = request.headers.get(OWNER_HEADER)?.trim() ?? '';
+  return OWNER_PATTERN.test(value) ? value : null;
+}
+function requestOwner(request: Request, crossOrigin: boolean) {
+  return crossOrigin ? ownerHeader(request) : ownerCookie(request);
+}
+function newOwnerToken() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (n) =>
     n.toString(16).padStart(2, '0'),
   ).join('');
-  return `${OWNER_COOKIE}=${owner}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=31536000`;
+}
+function newOwnerCookie() {
+  return `${OWNER_COOKIE}=${newOwnerToken()}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=31536000`;
+}
+function allowedCrossOrigin(origin: string | null, env: LeaderboardWorkerEnv): string | null {
+  if (!origin || origin === ORIGIN) return null;
+  try {
+    const url = new URL(origin);
+    if (url.origin !== origin || url.protocol !== 'https:') return null;
+  } catch {
+    return null;
+  }
+  const allowed = (env.ALLOWED_ORIGINS ?? ORIGIN)
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return allowed.includes(origin) ? origin : null;
+}
+function corsHeaders(origin: string | null, env: LeaderboardWorkerEnv): Record<string, string> {
+  const allowed = allowedCrossOrigin(origin, env);
+  if (!allowed) return {};
+  return {
+    'Access-Control-Allow-Origin': allowed,
+    Vary: 'Origin',
+    'Access-Control-Allow-Methods': 'GET, POST, OPTIONS',
+    'Access-Control-Allow-Headers': `Content-Type, ${OWNER_HEADER}`,
+    'Access-Control-Max-Age': '86400',
+  };
+}
+function withCors(response: Response, cors: Record<string, string>): Response {
+  const entries = Object.entries(cors);
+  if (!entries.length) return response;
+  const headers = new Headers(response.headers);
+  const vary = new Set(
+    (headers.get('Vary') ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter(Boolean),
+  );
+  for (const [key, value] of entries) {
+    if (key.toLowerCase() === 'vary') {
+      for (const item of value.split(',')) {
+        const token = item.trim();
+        if (token) vary.add(token);
+      }
+    } else {
+      headers.set(key, value);
+    }
+  }
+  if (vary.size) headers.set('Vary', [...vary].join(', '));
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
+function validSubmitOrigin(request: Request, env: LeaderboardWorkerEnv) {
+  const origin = request.headers.get('Origin');
+  const crossOrigin = Boolean(allowedCrossOrigin(origin, env));
+  const ok =
+    (origin === ORIGIN || crossOrigin) &&
+    /^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type') ?? '');
+  return { ok, crossOrigin };
+}
+function identityRequiredResponse(crossOrigin: boolean) {
+  if (crossOrigin) {
+    return json(
+      {
+        error: 'identity-required',
+        message: '正在准备匿名署名，请重试。',
+        ownerToken: newOwnerToken(),
+      },
+      428,
+    );
+  }
+  return error('identity-required', '正在准备匿名署名，请重试。', 428, {
+    'Set-Cookie': newOwnerCookie(),
+  });
 }
 async function boundedJson(request: Request): Promise<unknown> {
   const length = request.headers.get('Content-Length');
@@ -158,6 +246,7 @@ async function endlessBoard(
   env: LeaderboardWorkerEnv,
   ctx: Pick<ExecutionContext, 'waitUntil'> | undefined,
   personal: boolean,
+  crossOrigin: boolean,
 ) {
   const cache = !personal && ctx && typeof caches !== 'undefined' ? caches.default : null;
   const cacheKey = new Request(ORIGIN + ENDLESS_PATH);
@@ -180,7 +269,7 @@ async function endlessBoard(
   if (!result.success) throw Error('database-result');
   const entries = result.results.map(endlessEntry);
   let self: EndlessEntry | null = null;
-  const owner = personal ? ownerCookie(request) : null;
+  const owner = personal ? requestOwner(request, crossOrigin) : null;
   if (owner) {
     const own = await env.DB.prepare(
       `SELECT ${ENDLESS_COLUMNS}
@@ -198,7 +287,7 @@ async function endlessBoard(
     { version: 1, limit: ENDLESS_LIMIT, entries, ...(personal ? { self } : {}) },
     200,
     personal
-      ? { 'Cache-Control': 'no-store', Vary: 'Cookie' }
+      ? { 'Cache-Control': 'no-store', Vary: crossOrigin ? OWNER_HEADER : 'Cookie' }
       : { 'Cache-Control': 'public, max-age=30, s-maxage=30' },
   );
   if (cache && ctx) ctx.waitUntil(cache.put(cacheKey, response.clone()).catch(() => {}));
@@ -206,12 +295,8 @@ async function endlessBoard(
 }
 
 async function submitEndless(request: Request, env: LeaderboardWorkerEnv) {
-  if (
-    request.headers.get('Origin') !== ORIGIN ||
-    !/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type') ?? '')
-  ) {
-    return error('invalid-input', '请从官网提交排名。', 400);
-  }
+  const { ok, crossOrigin } = validSubmitOrigin(request, env);
+  if (!ok) return error('invalid-input', '请从官网提交排名。', 400);
   // Cloudflare overwrites this header at its edge. Raw addresses are never stored or logged.
   const ip = request.headers.get('CF-Connecting-IP');
   if (!ip || !env.SUBMIT_LIMITER) return error('unavailable', '排名暂时不可用，请稍后再试。', 503);
@@ -231,12 +316,9 @@ async function submitEndless(request: Request, env: LeaderboardWorkerEnv) {
   }
   const record = endlessRecord(body);
   if (!record) return error('invalid-input', '排名资料格式不正确。', 400);
-  const owner = ownerCookie(request);
+  const owner = requestOwner(request, crossOrigin);
   // Establish the browser capability before claiming a name. A lost first response cannot lock it.
-  if (!owner)
-    return error('identity-required', '正在准备匿名署名，请重试。', 428, {
-      'Set-Cookie': newOwnerCookie(),
-    });
+  if (!owner) return identityRequiredResponse(crossOrigin);
   const ownerHash = await digest(owner);
   // 署名只复用该浏览器在万魂幡已有且分数最高的一行；没有留名就不上榜。
   const owned = await env.DB.prepare(
@@ -305,12 +387,8 @@ async function submitEndless(request: Request, env: LeaderboardWorkerEnv) {
 }
 
 async function submit(request: Request, env: LeaderboardWorkerEnv) {
-  if (
-    request.headers.get('Origin') !== ORIGIN ||
-    !/^application\/json(?:\s*;|$)/i.test(request.headers.get('Content-Type') ?? '')
-  ) {
-    return error('invalid-input', '请从官网提交排名。', 400);
-  }
+  const { ok, crossOrigin } = validSubmitOrigin(request, env);
+  if (!ok) return error('invalid-input', '请从官网提交排名。', 400);
   // Cloudflare overwrites this header at its edge. Raw addresses are never stored or logged.
   const ip = request.headers.get('CF-Connecting-IP');
   if (!ip || !env.SUBMIT_LIMITER) return error('unavailable', '排名暂时不可用，请稍后再试。', 503);
@@ -362,12 +440,9 @@ async function submit(request: Request, env: LeaderboardWorkerEnv) {
   ) {
     return error('invalid-input', '排名资料超出有效范围。', 400);
   }
-  const owner = ownerCookie(request);
+  const owner = requestOwner(request, crossOrigin);
   // Establish the browser capability before claiming a name. A lost first response cannot lock it.
-  if (!owner)
-    return error('identity-required', '正在准备匿名署名，请重试。', 428, {
-      'Set-Cookie': newOwnerCookie(),
-    });
+  if (!owner) return identityRequiredResponse(crossOrigin);
   const ownerHash = await digest(owner),
     submissionHash = createFactsSeal(facts).h;
   const now = new Date().toISOString();
@@ -447,19 +522,37 @@ export default {
   ): Promise<Response> {
     const url = new URL(request.url);
     if (url.origin !== ORIGIN) return error('invalid-input', '接口不存在。', 404);
+    const reqOrigin = request.headers.get('Origin');
+    const cors = corsHeaders(reqOrigin, env);
+    const crossOrigin = Object.keys(cors).length > 0;
+    const preflight = () => {
+      if (crossOrigin) return new Response(null, { status: 204, headers: cors });
+      if (reqOrigin === ORIGIN)
+        return new Response(null, { status: 204, headers: { Allow: 'GET, POST, OPTIONS' } });
+      return error('invalid-input', '请从官网提交排名。', 403);
+    };
     if (url.pathname === ENDLESS_PATH) {
+      if (request.method === 'OPTIONS')
+        return url.search && url.search !== '?self=1'
+          ? withCors(error('invalid-input', '接口不存在。', 404), cors)
+          : preflight();
       const personal = url.search === '?self=1';
       if (url.search && (!personal || request.method !== 'GET'))
-        return error('invalid-input', '接口不存在。', 404);
+        return withCors(error('invalid-input', '接口不存在。', 404), cors);
       if (request.method !== 'GET' && request.method !== 'POST')
-        return error('invalid-input', '请求方式不支持。', 405, { Allow: 'GET, POST' });
+        return withCors(
+          error('invalid-input', '请求方式不支持。', 405, { Allow: 'GET, POST' }),
+          cors,
+        );
       try {
-        return request.method === 'POST'
-          ? await submitEndless(request, env)
-          : await endlessBoard(request, env, ctx, personal);
+        const res =
+          request.method === 'POST'
+            ? await submitEndless(request, env)
+            : await endlessBoard(request, env, ctx, personal, crossOrigin);
+        return withCors(res, cors);
       } catch {
         console.warn(JSON.stringify({ event: 'leaderboard-unavailable', stage: 'endless' }));
-        return error('unavailable', '排名暂时不可用，请稍后再试。', 503);
+        return withCors(error('unavailable', '排名暂时不可用，请稍后再试。', 503), cors);
       }
     }
     if (url.pathname === '/leaderboard' || url.pathname.startsWith('/leaderboard/')) {
@@ -473,19 +566,26 @@ export default {
       }
       return await leaderboardPage(request, env);
     }
+    if (url.pathname === PATH && request.method === 'OPTIONS')
+      return url.search && url.search !== '?self=1'
+        ? withCors(error('invalid-input', '接口不存在。', 404), cors)
+        : preflight();
     const personal = request.method === 'GET' && url.search === '?self=1';
     if (url.pathname !== PATH || (url.search && !personal))
-      return error('invalid-input', '接口不存在。', 404);
+      return withCors(error('invalid-input', '接口不存在。', 404), cors);
     if (request.method !== 'GET' && request.method !== 'POST')
-      return error('invalid-input', '请求方式不支持。', 405, { Allow: 'GET, POST' });
+      return withCors(
+        error('invalid-input', '请求方式不支持。', 405, { Allow: 'GET, POST' }),
+        cors,
+      );
     try {
-      if (request.method === 'POST') return await submit(request, env);
+      if (request.method === 'POST') return withCors(await submit(request, env), cors);
       const cache = !personal && ctx && typeof caches !== 'undefined' ? caches.default : null;
       const cacheKey = new Request(ORIGIN + PATH);
       if (cache) {
         try {
           const cached = await cache.match(cacheKey);
-          if (cached) return cached;
+          if (cached) return withCors(cached, cors);
         } catch {
           /* A cache outage must not make the public board unavailable. */
         }
@@ -498,7 +598,7 @@ export default {
       if (!result.success) throw Error('database-result');
       const entries = result.results.map(entry);
       let self: LeaderboardEntry | null = null;
-      const owner = personal ? ownerCookie(request) : null;
+      const owner = personal ? requestOwner(request, crossOrigin) : null;
       if (owner) {
         const own = await env.DB.prepare(
           `SELECT ${PUBLIC_COLUMNS} FROM leaderboard WHERE owner_hash=?
@@ -519,17 +619,17 @@ export default {
         },
         200,
         personal
-          ? { 'Cache-Control': 'no-store', Vary: 'Cookie' }
+          ? { 'Cache-Control': 'no-store', Vary: crossOrigin ? OWNER_HEADER : 'Cookie' }
           : { 'Cache-Control': 'public, max-age=30, s-maxage=30' },
       );
       if (cache && ctx) ctx.waitUntil(cache.put(cacheKey, response.clone()).catch(() => {}));
-      return response;
+      return withCors(response, cors);
     } catch {
       // Fixed reason codes only: never record names, facts, raw IPs, capabilities, or DB exceptions.
       console.warn(
         JSON.stringify({ event: 'leaderboard-unavailable', stage: 'database-or-score' }),
       );
-      return error('unavailable', '排名暂时不可用，请稍后再试。', 503);
+      return withCors(error('unavailable', '排名暂时不可用，请稍后再试。', 503), cors);
     }
   },
 } satisfies ExportedHandler<LeaderboardWorkerEnv>;

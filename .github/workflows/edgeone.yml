@@ -1,0 +1,47 @@
+name: Deploy to EdgeOne Makers
+
+# 推送 master 后自动构建并直传 EdgeOne Makers 国内镜像项目（qinglan-xiuxian），与 Cloudflare / GitHub Pages 互不阻塞。
+# 需要仓库 Secret：EDGEONE_PAGES_API_TOKEN（EdgeOne Pages API Token）。未配置时整个任务跳过，不报错。
+on:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: edgeone-pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      EDGEONE_PAGES_API_TOKEN: ${{ secrets.EDGEONE_PAGES_API_TOKEN }}
+      QINGLAN_AI_WEIGHTS_URL: ${{ vars.QINGLAN_AI_WEIGHTS_URL }}
+      QINGLAN_MACRO_AI_WEIGHTS_URL: ${{ vars.QINGLAN_MACRO_AI_WEIGHTS_URL }}
+    steps:
+      - name: Skip when token is not configured
+        if: env.EDGEONE_PAGES_API_TOKEN == ''
+        run: echo "未配置 EDGEONE_PAGES_API_TOKEN，跳过 EdgeOne 国内站部署。"
+      - name: Checkout
+        if: env.EDGEONE_PAGES_API_TOKEN != ''
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Set up Node.js
+        if: env.EDGEONE_PAGES_API_TOKEN != ''
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install dependencies
+        if: env.EDGEONE_PAGES_API_TOKEN != ''
+        run: npm ci
+      - name: Install EdgeOne CLI
+        if: env.EDGEONE_PAGES_API_TOKEN != ''
+        run: npm install -g edgeone@1.7.8
+      - name: Build, restore promo video and AI weights, and deploy
+        if: env.EDGEONE_PAGES_API_TOKEN != ''
+        run: npm run deploy:edgeone

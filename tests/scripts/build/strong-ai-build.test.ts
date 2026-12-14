@@ -39,4 +39,12 @@ test('Cloudflare 构建显式启用，并在视频恢复后、上传前恢复权
   const workflows = readFileSync('.github/workflows/cloudflare.yml', 'utf8');
   assert.match(workflows, /QINGLAN_AI_WEIGHTS_URL/);
   assert.match(workflows, /QINGLAN_MACRO_AI_WEIGHTS_URL/);
+  assert.match(scripts['build:edgeone'], /VITE_STRONG_AI=1 npm run build/);
+  assert.match(scripts['deploy:edgeone'], /restore-promo-video\.ts artifacts\/edgeone\/public/);
+  assert.match(scripts['deploy:edgeone'], /edgeone makers deploy \.\/public -n qinglan-xiuxian/);
+  const eoWorkflow = readFileSync('.github/workflows/edgeone.yml', 'utf8');
+  assert.match(eoWorkflow, /EDGEONE_PAGES_API_TOKEN/);
+  assert.match(eoWorkflow, /QINGLAN_AI_WEIGHTS_URL/);
+  assert.match(eoWorkflow, /QINGLAN_MACRO_AI_WEIGHTS_URL/);
+  assert.match(eoWorkflow, /npm run deploy:edgeone/);
 });
