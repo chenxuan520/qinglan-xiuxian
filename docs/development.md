@@ -136,7 +136,7 @@ QINGLAN_AI_WEIGHTS_FILE=artifacts/ai-train/ai-weights-v1.bin node --experimental
 
 随后按[本机5173安全更新](rules/release.md#本机-5173-安全更新)追加资源、固定离线清单及其他公共文件；在原子替换入口前，用恢复脚本将已校验权重原子写入 `dist/ai/weights-v1.bin`。不重启服务、不刷新用户页面、保留旧hash资源。
 
-导出与恢复测试用合成输入覆盖无损转换、坏长度、非有限数、HTTP失败、SHA不符及原子写入失败，可由仓库测试运行。原始训练一致性测试需要本地未提交的 `scripts/ai-train/model.ts`、`observation.ts`、`choice/model.ts`、`choice/obs.ts` 及上述私有checkpoint，须在具备这些输入的本机运行；纯净CI不具备这项复现条件，不能将缺输入时的跳过当作一致性通过。比较真实场景观测、原始Actor logits误差小于1e-6及最终决策一致性，不运行训练或用长平衡矩阵替代此测试。
+导出与恢复测试用合成输入覆盖无损转换、坏长度、非有限数、HTTP失败、SHA不符及原子写入失败，可由仓库测试运行。原始训练一致性测试对照仓库内的 `scripts/ai-train/model.ts`、`observation.ts`、`choice/model.ts`、`choice/obs.ts` 与本地私有 checkpoint/权重（`artifacts/ai-train/`，不提交 Git），须在具备权重输入的本机运行；纯净 CI 缺少本地权重与 checkpoint 时会跳过，不能将缺输入时的跳过当作一致性通过。三步完整训练脚本位于 `scripts/ai-train/`，训练历程与验证记录见 `docs/ai-training.md`。比较真实场景观测、原始Actor logits误差小于1e-6及最终决策一致性，不运行训练或用长平衡矩阵替代此测试。
 
 ### 官网问道参谋与仙途托管（宏观 AI）
 
