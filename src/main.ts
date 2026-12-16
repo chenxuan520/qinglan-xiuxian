@@ -167,7 +167,7 @@ import { assetUrl } from './core/asset-url.ts';
 import { MobileDisplay } from './battle/mobile-display.ts';
 
 import { FrameRate } from './battle/frame-rate.ts';
-import { GameAudio, battleTrack } from './battle/game-audio.ts';
+import { GameAudio, battleTrack, settlementTrack } from './battle/game-audio.ts';
 import { SoundSettings } from './services/sound-settings.ts';
 import { commitSaveAction } from './core/save-action.ts';
 import type { TownScene } from './town/town-scene.ts';
@@ -961,6 +961,7 @@ function renderEpilogue() {
 function renderPrologue(replay = false) {
   if (save.journeyEnded) return;
   if ((!replay && save.prologueSeen) || game || inMortalWorld || panel) return;
+  gameAudio.setTrack('qinglan-mist');
   panel = 'prologue';
   ui.inert = true;
   modal.innerHTML = prologueModal(save, replay);
@@ -1803,6 +1804,10 @@ function closeRewardAd() {
 function renderResult() {
   const run = game;
   const res = rewards;
+  if (run && res)
+    gameAudio.setTrack(
+      settlementTrack(run, save.completed.includes(FINAL_TRIAL_STAGE), FINAL_TRIAL_STAGE),
+    );
   const advice =
     run?.state === 'lost' && !run.endless && !run.tribulation
       ? macroAiClient?.defeatAdvice(save, run.stage, run.difficulty, (html) => {
@@ -2019,6 +2024,19 @@ function renderTribulationPending() {
     game.pause();
     runtimeLoop.previousState = game.state;
   }
+  gameAudio.setTrack(
+    game
+      ? battleTrack(game)
+      : inMortalWorld
+        ? inMarket
+          ? 'market-lights'
+          : inTown || mortalTab === 'town'
+            ? 'moon-spring'
+            : 'qinglan-mist'
+        : save.completed.includes(FINAL_TRIAL_STAGE)
+          ? 'immortal-gate'
+          : 'qinglan-mist',
+  );
   clearInput();
   panel = 'tribulation-pending';
 
@@ -2052,6 +2070,7 @@ function renderTribulationForfeit() {
     game.pause();
     runtimeLoop.previousState = game.state;
   }
+  gameAudio.setTrack('moon-spring');
   clearInput();
   panel = 'tribulation-forfeit';
 
@@ -2099,6 +2118,7 @@ function endLifetime() {
   );
 }
 function renderJourneyFarewell(reason: NonNullable<SaveData['pendingReincarnation']>) {
+  gameAudio.setTrack('moon-spring');
   battleHud.reset();
   clearInput();
   panel = `${reason}-farewell`;
@@ -2151,6 +2171,7 @@ function beginJourneyFarewell(reason: NonNullable<SaveData['pendingReincarnation
 }
 function renderLifespanEnd() {
   if (typeof stopMacroHosting === 'function') stopMacroHosting('寿元已尽，已暂停仙途托管', false);
+  gameAudio.setTrack('moon-spring');
   clearInput();
   panel = 'lifespan-ended';
 

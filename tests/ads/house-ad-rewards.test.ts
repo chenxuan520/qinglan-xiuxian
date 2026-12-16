@@ -6,6 +6,7 @@ import { stripTypeScriptTypes } from 'node:module';
 import { createContext, Script } from 'node:vm';
 import ts from 'typescript';
 import { Game } from '../../src/battle/game.ts';
+import { battleTrack } from '../../src/battle/game-audio.ts';
 import {
   freshSave,
   attuneSpiritRoot,
@@ -95,6 +96,8 @@ function harness(kind: string, location = 'idle') {
     clearInterval() {},
     clearInput() {},
     updateHud() {},
+    battleTrack,
+    gameAudio: { setTrack() {} },
     renderPause() {},
     renderLobby() {},
     renderLifespanEnd() {},

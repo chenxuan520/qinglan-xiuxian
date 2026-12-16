@@ -32,6 +32,7 @@ import type {
   Treasure,
   treasure,
 } from '../core/data.ts';
+import { battleTrack } from '../battle/game-audio.ts';
 import { changeAutoplayBuild } from '../battle/autoplay-build.ts';
 import { strongAutoplayClient } from '../battle/strong-autoplay-client.ts';
 import { macroAiClient } from '../macro/macro-ai-client.ts';
@@ -891,6 +892,7 @@ function handleLifeLimit(shell: ActionShell, action: string): boolean {
     } else if (action === 'cancel-forfeit' || action === 'close') {
       if (shell.game?.tribulation) {
         shell.panel = '';
+        shell.gameAudio.setTrack(battleTrack(shell.game));
         shell.game.state === 'lost' ? shell.renderDeath() : shell.renderPause();
       } else shell.renderTribulationPending();
     }
@@ -955,6 +957,7 @@ function handleLifeLimit(shell: ActionShell, action: string): boolean {
     else if (shell.game) {
       shell.panel = '';
       shell.previousState = shell.game.state;
+      shell.gameAudio.setTrack(battleTrack(shell.game));
       shell.renderPause();
       shell.updateHud();
     } else {

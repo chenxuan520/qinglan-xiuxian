@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { stripTypeScriptTypes } from 'node:module';
 import { createContext, Script } from 'node:vm';
 import { SoundSettings } from '../../src/services/sound-settings.ts';
+import { battleTrack } from '../../src/battle/game-audio.ts';
 import * as data from '../../src/core/data.ts';
 import * as lifeMode from '../../src/core/life-mode.ts';
 import { lifeModeChoice } from '../../src/core/life-mode-ui.ts';
@@ -122,6 +123,11 @@ function harness(save: SaveData) {
   const context = createContext({
     ...notificationLeaves(),
     battleHud: { reset: noop },
+    Game,
+    battleTrack,
+    mortalTab: 'town',
+    updateHud: noop,
+    resolveActivity: noop,
     resetEndlessForNewLife: noop,
     // 成就队列另有真实回归，此处隔离界面通知，不跳过实际存档写入。
     chronicleSource: { observe() {} },
@@ -231,6 +237,7 @@ function harness(save: SaveData) {
     adTimer: undefined,
     victoryTimer: undefined,
     adReadyAt: 0,
+    adClaimReport: null,
     adWatchEpoch: 0,
     panel: '',
     journeyCardReturn: 'chronicle',
@@ -1177,4 +1184,66 @@ test('极限选择/启程保存失败不假成功，极限战败保存重试不�
   assert.equal(h.game, null);
   assert.deepEqual({ stones: save.stones, iron: save.iron, runs: save.runs }, before);
   assert.equal(readSave(h.writes.at(-1)!).save.pendingReincarnation, 'extreme');
+});
+
+test('天劫取消弃劫与战斗中借寿重回战斗均恢复对应战斗音乐', () => {
+  // 1. 天劫中进入弃劫确认后取消，恢复 tribulation
+  for (const cancel of ['cancel-forfeit', 'close']) {
+    const save = previousLife();
+    save.cultivation = 1e9;
+    save.age = save.nextTribulationAge;
+    const context = harness(save);
+    const tracks: string[] = [];
+    context.gameAudio.setTrack = (track: string) => tracks.push(track);
+    const battle = Game.createTribulation(save, null);
+    battle.pause();
+    context.game = battle;
+    context.renderPause = () => context.panelFrame(...lobbyUi.pausePanel(battle, save, 60, false));
+    context.handleAction('abandon');
+    assert.equal(context.panel, 'tribulation-forfeit');
+    tracks.length = 0;
+    context.handleAction(cancel);
+    assert.equal(context.panel, '');
+    assert.deepEqual(tracks, ['tribulation']);
+  }
+
+  // 2. 非战斗天劫待渡页进入弃劫确认后取消，恢复底层场景曲目（坊市与首页）
+  for (const scenario of [
+    { market: true, expected: 'market-lights' },
+    { market: false, expected: 'qinglan-mist' },
+  ]) {
+    const save = previousLife();
+    save.cultivation = 1e9;
+    save.age = save.nextTribulationAge;
+    const context = harness(save);
+    context.inMortalWorld = scenario.market;
+    context.inMarket = scenario.market;
+    const tracks: string[] = [];
+    context.gameAudio.setTrack = (track: string) => tracks.push(track);
+    context.handleAction('tribulation-forfeit');
+    assert.equal(context.panel, 'tribulation-forfeit');
+    assert.deepEqual(tracks, ['moon-spring']);
+    tracks.length = 0;
+    context.handleAction('cancel-forfeit');
+    assert.equal(context.panel, 'tribulation-pending');
+    assert.deepEqual(tracks, [scenario.expected]);
+  }
+
+  // 3. 战斗中寿尽后借寿重回普通战与妖王战，分别恢复 sword-tide 与 abyss
+  for (const hasBoss of [false, true]) {
+    const save = previousLife();
+    save.age = lifespanInfo(save).limit;
+    const context = harness(save);
+    const tracks: string[] = [];
+    context.gameAudio.setTrack = (track: string) => tracks.push(track);
+    const battle = new Game(save, 0, 1);
+    if (hasBoss) battle.spawnEnemy(0, false, true);
+    context.game = battle;
+    context.panel = 'lifespan-ad';
+    context.adCompleted = () => true;
+    context.renderPause = () => context.panelFrame(...lobbyUi.pausePanel(battle, save, 60, false));
+    context.handleAction('claim-lifespan');
+    assert.equal(context.panel, '');
+    assert.deepEqual(tracks, [hasBoss ? 'abyss' : 'sword-tide']);
+  }
 });

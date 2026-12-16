@@ -1,12 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
-import { GameAudio, battleTrack } from '../../src/battle/game-audio.ts';
+import { GameAudio, battleTrack, settlementTrack } from '../../src/battle/game-audio.ts';
 import { SoundSettings } from '../../src/services/sound-settings.ts';
 
-function harness() {
+function harness(fadeOutMs = 0) {
   const state = { sound: false, volume: 0.37 };
-  const gains: { value: number; targets: number[] }[] = [];
+  const gains: { value: number; targets: number[]; sets: number[] }[] = [];
   const notes: { frequency: number; time: number; type: string; stop: number }[] = [];
   const filters: { type: string; frequency: number; q: number }[] = [];
   const noises: { time: number; stop: number; loop: boolean }[] = [];
@@ -48,10 +48,13 @@ function harness() {
       const gain = {
         value: 1,
         targets: [] as number[],
+        sets: [] as number[],
         setTargetAtTime(value: number) {
           this.targets.push(value);
         },
-        setValueAtTime() {},
+        setValueAtTime(value: number) {
+          this.sets.push(value);
+        },
         exponentialRampToValueAtTime() {},
       };
       gains.push(gain);
@@ -140,6 +143,7 @@ function harness() {
       source = url;
       return music as unknown as HTMLAudioElement;
     },
+    ...(fadeOutMs > 0 ? { fadeOutMs } : {}),
   });
   const settings = new SoundSettings(state, audio, () => writes++);
   return {
@@ -409,4 +413,239 @@ test('快速换曲时上一次播放失败不能打断或重复启动新曲', as
   await setImmediate();
   h.audio.sync();
   assert.equal(h.counts().plays, 3);
+});
+
+test('settlementTrack 按普通胜负与破关终局切换对应曲目', () => {
+  assert.equal(
+    settlementTrack({ state: 'won', stage: 2, tribulation: 0 }, false, 6),
+    'qinglan-mist',
+  );
+  assert.equal(
+    settlementTrack({ state: 'lost', stage: 2, tribulation: 0 }, false, 6),
+    'moon-spring',
+  );
+  assert.equal(
+    settlementTrack({ state: 'won', stage: 6, tribulation: 0 }, true, 6),
+    'immortal-gate',
+  );
+  assert.equal(
+    settlementTrack({ state: 'won', stage: 2, tribulation: 0 }, true, 6),
+    'qinglan-mist',
+  );
+  assert.equal(
+    settlementTrack({ state: 'lost', stage: 6, tribulation: 0 }, true, 6),
+    'moon-spring',
+  );
+});
+
+test('切歌先淡出旧曲再换源，期间连切合并为最终曲、切回原曲取消换源、静音取消挂起换源', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness(180);
+  h.settings.setEnabled(true);
+  await Promise.resolve();
+  assert.equal(h.music.paused, false);
+  const musicGain = h.gains[1];
+  musicGain.targets.length = 0;
+
+  // A -> B -> C during 180ms fade-out: never loads B, switches straight to C after 180ms
+  h.audio.setTrack('abyss');
+  assert.equal(h.counts().pauses, 0);
+  assert.equal(h.music.src, '');
+  assert.deepEqual(musicGain.targets, [0]);
+  h.audio.setTrack('tribulation');
+  t.mock.timers.tick(179);
+  assert.equal(h.counts().pauses, 0);
+  t.mock.timers.tick(1);
+  await Promise.resolve();
+  assert.equal(h.counts().pauses, 1);
+  assert.match(h.music.src, /tribulation\.m4a/);
+  assert.equal(h.counts().plays, 2);
+  assert.equal(musicGain.targets.at(-1), 0.4);
+
+  // Revert back to current track mid-fade: cancels pause/reload and restores gain
+  musicGain.targets.length = 0;
+  h.audio.setTrack('moon-spring');
+  assert.deepEqual(musicGain.targets, [0]);
+  h.audio.setTrack('tribulation');
+  t.mock.timers.tick(200);
+  assert.equal(h.counts().pauses, 1);
+  assert.match(h.music.src, /tribulation\.m4a/);
+  assert.equal(musicGain.targets.at(-1), 0.4);
+
+  // Mute during fade-out: cancels pending swap so target track is never loaded
+  h.audio.setTrack('market-lights');
+  h.settings.setEnabled(false);
+  t.mock.timers.tick(200);
+  assert.match(h.music.src, /tribulation\.m4a/);
+  assert.equal(h.counts().plays, 2);
+});
+
+test('弱网换曲等待 play 成功才淡入，迟到或旧曲的 play 完成不误拉音量', async () => {
+  const h = harness();
+  const resolvers: (() => void)[] = [];
+  h.setPlay(
+    () =>
+      new Promise<void>((resolve) => {
+        resolvers.push(() => {
+          h.music.paused = false;
+          resolve();
+        });
+      }),
+  );
+  h.settings.setEnabled(true);
+  resolvers[0]();
+  await setImmediate();
+  const musicGain = h.gains[1];
+  musicGain.targets.length = 0;
+  musicGain.sets.length = 0;
+
+  h.audio.setTrack('sword-tide');
+  // While still buffering, gain is pinned to 0 and slider adjustments do not prematurely raise it
+  assert.deepEqual(musicGain.sets, [0]);
+  assert.deepEqual(musicGain.targets, []);
+  h.audio.levels.music = 0.5;
+  h.audio.sync();
+  assert.deepEqual(musicGain.targets, []);
+
+  // Switch again before sword-tide finishes buffering: stale resolve must be ignored
+  h.audio.setTrack('abyss');
+  resolvers[1]();
+  await setImmediate();
+  assert.deepEqual(musicGain.targets, []);
+
+  // Resolve active abyss play: now resets to 0 and fades smoothly into updated music level (0.5 * 0.4 = 0.2)
+  resolvers[2]();
+  await setImmediate();
+  assert.deepEqual(musicGain.targets, [0.2]);
+});
+
+test('关键突破与觉醒音效触发背景音乐温柔闪避并在 900ms 后恢复，尊重静音与音量调整', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness();
+  h.settings.setEnabled(true);
+  await Promise.resolve();
+  const musicGain = h.gains[1];
+  musicGain.targets.length = 0;
+
+  h.audio.play('metal');
+  assert.equal(musicGain.targets.length, 1);
+  assert.ok(Math.abs(musicGain.targets[0] - 0.22) < 1e-9);
+
+  // Adjusting music slider while ducked keeps ducking ratio, then restores to new full target
+  h.audio.levels.music = 0.5;
+  h.audio.sync();
+  assert.ok(Math.abs(musicGain.targets.at(-1)! - 0.11) < 1e-9);
+
+  t.mock.timers.tick(900);
+  assert.ok(Math.abs(musicGain.targets.at(-1)! - 0.2) < 1e-9);
+
+  // Muting while ducked cancels restore timer
+  musicGain.targets.length = 0;
+  h.context.currentTime += 1;
+  h.audio.play('major');
+  assert.equal(musicGain.targets.length, 1);
+  h.settings.setEnabled(false);
+  t.mock.timers.tick(1000);
+  assert.equal(musicGain.targets.length, 1);
+});
+
+test('浏览器同步置 paused=false 的缓冲期连切与切回原曲不卡死 awaitingPlay，滑块与闪避仍有效', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness(180);
+  const resolvers: (() => void)[] = [];
+  h.setPlay(() => {
+    // 贴合 WHATWG HTMLMediaElement.play()：调用时同步置 paused=false，就绪后才 resolve。
+    h.music.paused = false;
+    return new Promise<void>((resolve) => resolvers.push(resolve));
+  });
+  h.settings.setEnabled(true);
+  resolvers[0]();
+  await Promise.resolve();
+  const musicGain = h.gains[1];
+  musicGain.targets.length = 0;
+
+  // 正常切到 abyss：先淡出 180ms 再换源，此时 abyss 进入 awaitingPlay 缓冲中且 music.paused===false
+  h.audio.setTrack('abyss');
+  t.mock.timers.tick(180);
+  assert.match(h.music.src, /abyss\.m4a/);
+  assert.equal(h.music.paused, false);
+
+  // 缓冲中尚未出声就切到 tribulation 再切回 abyss：立即换源不空等淡出，且不卡死 awaitingPlay
+  h.audio.setTrack('tribulation');
+  assert.match(h.music.src, /tribulation\.m4a/);
+  h.audio.setTrack('abyss');
+  assert.match(h.music.src, /abyss\.m4a/);
+
+  // 仅最后一个 play resolve 才拉起增益；之后调音乐滑块与触发关键音效闪避均正常生效
+  musicGain.targets.length = 0;
+  resolvers[1]();
+  resolvers[2]();
+  await Promise.resolve();
+  assert.deepEqual(musicGain.targets, []);
+
+  resolvers[3]();
+  await Promise.resolve();
+  assert.deepEqual(musicGain.targets, [0.4]);
+
+  h.audio.levels.music = 0.5;
+  h.audio.sync();
+  assert.ok(Math.abs(musicGain.targets.at(-1)! - 0.2) < 1e-9);
+
+  h.audio.play('metal');
+  assert.ok(Math.abs(musicGain.targets.at(-1)! - 0.11) < 1e-9);
+  t.mock.timers.tick(900);
+  assert.ok(Math.abs(musicGain.targets.at(-1)! - 0.2) < 1e-9);
+});
+
+test('play 挂起期间静音并立即重开声音不会被旧 starting 阻塞，旧 Promise 就绪不误触音量', async () => {
+  const h = harness();
+  const resolvers: (() => void)[] = [];
+  h.setPlay(
+    () =>
+      new Promise<void>((resolve) => {
+        resolvers.push(() => {
+          h.music.paused = false;
+          resolve();
+        });
+      }),
+  );
+  h.settings.setEnabled(true);
+  assert.equal(h.counts().plays, 1);
+
+  h.settings.setEnabled(false);
+  h.settings.setEnabled(true);
+  assert.equal(h.counts().plays, 2);
+
+  const musicGain = h.gains[1];
+  musicGain.targets.length = 0;
+  resolvers[0]();
+  await setImmediate();
+  assert.deepEqual(musicGain.targets, []);
+
+  resolvers[1]();
+  await setImmediate();
+  assert.equal(h.music.paused, false);
+});
+
+test('限频拦截的重复关键音效不再次压低背景音乐或延长闪避计时', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const h = harness();
+  h.settings.setEnabled(true);
+  await Promise.resolve();
+  const musicGain = h.gains[1];
+  musicGain.targets.length = 0;
+
+  h.audio.play('major');
+  assert.equal(musicGain.targets.length, 1);
+  assert.ok(Math.abs(musicGain.targets[0] - 0.22) < 1e-9);
+
+  // major 限频 0.8s；0.3s 处重复调用应被限频拦截，既不新增压低记录，也不顺延 900ms 恢复时间
+  h.context.currentTime += 0.3;
+  t.mock.timers.tick(450);
+  h.audio.play('major');
+  assert.equal(musicGain.targets.length, 1);
+
+  t.mock.timers.tick(450);
+  assert.equal(musicGain.targets.length, 2);
+  assert.ok(Math.abs(musicGain.targets[1] - 0.4) < 1e-9);
 });

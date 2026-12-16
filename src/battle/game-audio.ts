@@ -18,14 +18,31 @@ export function battleTrack(
   return game.boss ? 'abyss' : 'sword-tide';
 }
 
+export function settlementTrack(
+  run: Pick<import('./game.ts').Game, 'state' | 'stage' | 'tribulation'>,
+  completedFinalTrial: boolean,
+  finalTrialStage: number,
+): MusicTrack {
+  if (
+    run.state === 'won' &&
+    !run.tribulation &&
+    completedFinalTrial &&
+    run.stage === finalTrialStage
+  )
+    return 'immortal-gate';
+  return run.state === 'lost' ? 'moon-spring' : 'qinglan-mist';
+}
+
 type SoundState = Pick<SaveData, 'sound' | 'volume'>;
 type AudioPlatform = {
   createContext(): AudioContext;
   createMusic(source: string): HTMLAudioElement;
+  fadeOutMs?: number;
 };
 const browserAudio: AudioPlatform = {
   createContext: () => new AudioContext(),
   createMusic: (source) => new Audio(source),
+  fadeOutMs: 180,
 };
 
 const SOUND_GAPS: Record<string, number> = {
@@ -328,11 +345,67 @@ export class GameAudio {
       music: HTMLAudioElement | null = null,
       track = '',
       starting: Promise<void> | null = null,
-      streak = 0;
+      streak = 0,
+      transitionId = 0,
+      fadingOut = false,
+      awaitingPlay = false,
+      ducked = false,
+      switchTimer: ReturnType<typeof setTimeout> | null = null,
+      duckTimer: ReturnType<typeof setTimeout> | null = null;
     const buses = {} as Record<Channel, GainNode>;
     let output: GainNode;
     let quietUntil = 0;
     const last: Record<string, number> = {};
+    const unrefTimer = (timer: ReturnType<typeof setTimeout>) => {
+      if (typeof timer === 'object' && timer !== null && 'unref' in timer)
+        (timer as { unref?: () => void }).unref?.();
+    };
+    const clearSwitch = () => {
+      if (switchTimer !== null) {
+        clearTimeout(switchTimer);
+        switchTimer = null;
+      }
+      fadingOut = false;
+    };
+    const clearDuck = () => {
+      if (duckTimer !== null) {
+        clearTimeout(duckTimer);
+        duckTimer = null;
+      }
+      ducked = false;
+    };
+    const musicTarget = () => this.levels.music * 0.4 * (ducked ? 0.55 : 1);
+    const startPlayback = (fadeIn: boolean) => {
+      if (!music || !music.paused || starting) return;
+      const id = transitionId;
+      const request = music.play();
+      starting = request;
+      void request
+        .then(() => {
+          if (id !== transitionId || !settings.sound || !audio || !buses.music) return;
+          if (fadeIn || awaitingPlay) {
+            awaitingPlay = false;
+            buses.music.gain.setValueAtTime(0, audio.currentTime);
+            buses.music.gain.setTargetAtTime(musicTarget(), audio.currentTime, 0.25);
+          }
+        })
+        .catch(noop)
+        .finally(() => {
+          if (starting === request) starting = null;
+        });
+    };
+    const swapTrack = (next: MusicTrack) => {
+      clearDuck();
+      clearSwitch();
+      transitionId++;
+      music!.pause();
+      track = next;
+      starting = null;
+      music!.src = assetUrl('assets/audio/' + track + '.m4a');
+      awaitingPlay = true;
+      buses.music.gain.setValueAtTime(0, audio!.currentTime);
+      startPlayback(true);
+    };
     const emit = (
       source: AudioScheduledSourceNode,
       node: AudioNode,
@@ -424,11 +497,32 @@ export class GameAudio {
         ['pickup', 'cast', 'elite', 'iron', 'loot', 'rare', 'upgrade'].includes(name)
       )
         return;
-      if (['major', 'tribulationWon', 'metal', 'wood', 'water', 'fire', 'earth'].includes(name))
-        quietUntil = now + 0.65;
       const prev = last[name] ?? -Infinity;
       if (now - prev < (SOUND_GAPS[name] ?? 0.035)) return;
       last[name] = now;
+      if (['major', 'tribulationWon', 'metal', 'wood', 'water', 'fire', 'earth'].includes(name)) {
+        quietUntil = now + 0.65;
+        if (buses.music && !fadingOut && !awaitingPlay) {
+          ducked = true;
+          buses.music.gain.setTargetAtTime(musicTarget(), now, 0.04);
+          if (duckTimer !== null) clearTimeout(duckTimer);
+          const duckId = transitionId;
+          duckTimer = setTimeout(() => {
+            duckTimer = null;
+            ducked = false;
+            if (
+              duckId === transitionId &&
+              settings.sound &&
+              audio &&
+              buses.music &&
+              !fadingOut &&
+              !awaitingPlay
+            )
+              buses.music.gain.setTargetAtTime(musicTarget(), audio.currentTime, 0.22);
+          }, 900);
+          unrefTimer(duckTimer);
+        }
+      }
       if (name === 'pickup') {
         streak = now - prev < 0.4 ? Math.min(streak + 1, P.length - 1) : 0;
         const note = P[streak];
@@ -445,6 +539,11 @@ export class GameAudio {
     };
     this.sync = () => {
       if (!settings.sound) {
+        clearSwitch();
+        clearDuck();
+        awaitingPlay = false;
+        starting = null;
+        transitionId++;
         if (master && audio) master.gain.setTargetAtTime(0, audio.currentTime, 0.02);
         music?.pause();
         return;
@@ -471,27 +570,46 @@ export class GameAudio {
         gain.gain.value = 0.4 * this.levels.music;
         audio.createMediaElementSource(music).connect(gain);
         gain.connect(master);
-      } else if (changed) {
-        music.pause();
-        track = nextTrack;
-        starting = null;
-        music.src = assetUrl('assets/audio/' + track + '.m4a');
-        buses.music.gain.setValueAtTime(0, audio.currentTime);
+        buses.music.gain.setTargetAtTime(musicTarget(), audio.currentTime, 0.02);
+      } else {
+        for (const key of ['effects', 'ui'] as const)
+          buses[key].gain.setTargetAtTime(this.levels[key], audio.currentTime, 0.02);
+        if (changed) {
+          const fadeMs = !music.paused && !awaitingPlay ? (platform.fadeOutMs ?? 0) : 0;
+          if (fadeMs > 0) {
+            if (!fadingOut) {
+              clearDuck();
+              clearSwitch();
+              transitionId++;
+              const id = transitionId;
+              fadingOut = true;
+              buses.music.gain.setTargetAtTime(0, audio.currentTime, fadeMs / 4000);
+              switchTimer = setTimeout(() => {
+                if (id !== transitionId || !settings.sound || !audio || !music) return;
+                switchTimer = null;
+                fadingOut = false;
+                const latest = this.selected;
+                if (latest === track) {
+                  buses.music.gain.setTargetAtTime(musicTarget(), audio.currentTime, 0.18);
+                  return;
+                }
+                swapTrack(latest);
+              }, fadeMs);
+              unrefTimer(switchTimer);
+            }
+          } else {
+            swapTrack(nextTrack);
+          }
+        } else if (fadingOut) {
+          clearSwitch();
+          transitionId++;
+          buses.music.gain.setTargetAtTime(musicTarget(), audio.currentTime, 0.18);
+        } else if (!awaitingPlay) {
+          buses.music.gain.setTargetAtTime(musicTarget(), audio.currentTime, 0.02);
+        }
       }
-      for (const key of ['music', 'effects', 'ui'] as const)
-        buses[key].gain.setTargetAtTime(
-          this.levels[key] * (key === 'music' ? 0.4 : 1),
-          audio.currentTime,
-          changed && key === 'music' ? 0.22 : 0.02,
-        );
       if (audio.state === 'suspended') void audio.resume().catch(noop);
-      if (music.paused && !starting) {
-        const request = music.play();
-        starting = request;
-        void request.catch(noop).finally(() => {
-          if (starting === request) starting = null;
-        });
-      }
+      if (!fadingOut) startPlayback(awaitingPlay);
     };
   }
 }
