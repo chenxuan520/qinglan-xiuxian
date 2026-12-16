@@ -407,7 +407,7 @@ export interface ActionShell {
   readonly epilogueModal: typeof epilogueModal;
   readonly frameRate: FrameRate;
   readonly fullscreenButton: typeof fullscreenButton;
-  readonly gameEvent: (name: string) => void;
+  readonly gameEvent: (name: string, items?: string[], cue?: string) => void;
   readonly getAdProvider: typeof getAdProvider;
   readonly guidePanel: typeof guidePanel;
   readonly guideSource: GuideSource;
@@ -1052,6 +1052,7 @@ function handleSectAndMarket(shell: ActionShell, action: string, id?: string): b
       return true;
     }
     Object.assign(shell.save, next);
+    if (result.outcome === 'won' || result.outcome === 'sold') shell.gameAudio.play('auction');
     shell.refreshAuction(result.id);
     const status = shell.document.getElementById('town-status');
     if (status) status.innerHTML = shell.townStatus(shell.save);
@@ -1408,6 +1409,7 @@ function handleTown(shell: ActionShell, action: string, id?: string): boolean {
     if (action === 'mortal-tab' && (id === 'town' || id === 'sects')) {
       shell.leaveTown();
       shell.mortalTab = id;
+      shell.gameAudio.setTrack(id === 'town' ? 'moon-spring' : 'qinglan-mist');
       shell.document.getElementById('mortal-content')!.innerHTML = shell.mortalTabContent(
         shell.save,
         shell.mortalTab,

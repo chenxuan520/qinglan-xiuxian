@@ -255,7 +255,7 @@ function harness(data = fixture()) {
     rewardAd: null,
     pendingImport: null,
     rewards: null,
-    gameAudio: { sync: noop },
+    gameAudio: { setTrack: noop, sync: noop },
     selectedStage: 0,
     difficulty: 0,
     treasurePage: 0,

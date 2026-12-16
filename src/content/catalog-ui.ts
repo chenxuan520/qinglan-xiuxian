@@ -41,6 +41,7 @@ export function forgeTreasure(shell: ActionShell) {
   Object.assign(shell.save, next);
   shell.renderLobby();
   shell.renderPanel();
+  shell.gameAudio.play('forge');
   const acquired =
     (shell.game ?? shell.pendingRun)?.weapons.some((w) => w.id === shell.selectedTreasure) ?? false;
   shell.toast(

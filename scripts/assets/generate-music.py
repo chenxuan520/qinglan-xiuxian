@@ -1,15 +1,13 @@
-"""Compose an original pentatonic loop. Requires Python 3, numpy and macOS afconvert."""
+"""Compose an original pentatonic loop. Requires Python 3, numpy and FFmpeg."""
 
 from pathlib import Path
 import subprocess
-import tempfile
-import wave
 
 import numpy as np
 
 RATE = 44100
 BEAT = 60 / 72
-BARS = 24
+BARS = 18
 FRAMES = round(BARS * 4 * BEAT * RATE)
 rng = np.random.default_rng(20260920)
 mix = np.zeros((FRAMES, 2), dtype=np.float64)
@@ -89,7 +87,7 @@ for bar in range(BARS):
         for step, note in enumerate([74, 76, 78]):
             add(pluck(note, 2), bar * 4 + 3 + step * 0.25, 0.035, 0.45)
 
-for phrase, notes in enumerate(phrases):
+for phrase, notes in enumerate(phrases[:2] + phrases[4:8] + phrases[9:]):
     for beat, note, length in notes:
         add(flute(note, length), phrase * 8 + beat, 0.10, 0.25)
 
@@ -100,14 +98,20 @@ for delay, gain in [(0.13, 0.16), (0.29, 0.12), (0.47, 0.09), (0.73, 0.06), (1.1
 mix -= mix.mean(axis=0)
 mix *= 0.72 / np.max(np.abs(mix))
 pcm = np.round(mix * 32767).astype("<i2")
-output = Path(__file__).resolve().parents[2] / "public/assets/audio/qinglan-mist.m4a"
+# Smooth both ends of the loop before encoding the approved short arrangement.
+samples = pcm / 32768.0
+edge = np.sin(np.linspace(0, np.pi / 2, 300))[:, None] ** 2
+samples[:300] *= edge
+samples[-300:] *= 1 - edge
+samples *= min(0.78 / np.max(np.abs(samples)), 0.125 / np.std(samples))
+output = Path(__file__).resolve().parents[2] / "artifacts/audio/qinglan-mist.m4a"
 output.parent.mkdir(parents=True, exist_ok=True)
-with tempfile.TemporaryDirectory() as directory:
-    source = Path(directory) / "qinglan-mist.wav"
-    with wave.open(str(source), "wb") as wav:
-        wav.setnchannels(2)
-        wav.setsampwidth(2)
-        wav.setframerate(RATE)
-        wav.writeframes(pcm.tobytes())
-    subprocess.run(["afconvert", str(source), str(output), "-f", "m4af", "-d", "aac", "-b", "96000", "-q", "127"], check=True)
-print(f"{output.name}: {FRAMES / RATE:.1f}s, {output.stat().st_size:,} bytes, peak {np.max(np.abs(mix)):.2f}, RMS {np.sqrt(np.mean(mix**2)):.3f}")
+subprocess.run(
+    [
+        "ffmpeg", "-v", "error", "-y", "-f", "f32le", "-ar", str(RATE), "-ac", "2",
+        "-i", "-", "-b:a", "48k", "-movflags", "faststart", str(output),
+    ],
+    input=samples.astype("<f4").tobytes(),
+    check=True,
+)
+print(f"{output.name}: {FRAMES / RATE:.1f}s, {output.stat().st_size:,} bytes")

@@ -20,7 +20,9 @@ test('炼器保存失败保持资源、阶数和可重试界面，成功后才�
     fail = true,
     renders = 0;
   const before = stored;
+  const sounds: string[] = [];
   const shell = {
+    gameAudio: { play: (name: string) => sounds.push(name) },
     save,
     selectedTreasure: save.starter,
     pendingRun: null,
@@ -41,6 +43,7 @@ test('炼器保存失败保持资源、阶数和可重试界面，成功后才�
   source.flush(true, (text) => messages.push(text));
   assert.equal(JSON.stringify(save), before);
   assert.equal(stored, before);
+  assert.deepEqual(sounds, []);
   assert.equal(renders, 0);
   assert.equal(source.unread, false, '失败写入不能出现新成就红点');
   assert.deepEqual(messages, ['炼器未保存，请重试']);
@@ -67,6 +70,7 @@ test('炼器保存失败保持资源、阶数和可重试界面，成功后才�
   await drain();
   source.flush(true, (text) => messages.push(text));
   assert.equal(stored, success);
+  assert.deepEqual(sounds, ['forge']);
   assert.equal(renders, 1);
   assert.equal(messages.filter((text) => text.includes('仙途成就')).length, 1);
 });

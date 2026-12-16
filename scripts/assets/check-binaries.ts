@@ -19,9 +19,42 @@ export type ApprovedBinaries = Record<string, BinaryApproval>;
 export const EXPLICITLY_APPROVED_ART: ApprovedBinaries = JSON.parse(
   readFileSync(new URL('./approved-art.json', import.meta.url), 'utf8'),
 );
+// 本次单独授权的七首场景音乐。只接受定稿的具体路径、长度和 SHA-256，历史原曲仍由原基线校验。
+const SCENE_MUSIC: ApprovedBinaries = Object.freeze({
+  'public/assets/audio/qinglan-mist.m4a': {
+    bytes: 373507,
+    sha256: '7c5f0d3d7dc28f74e897b1bc021a8b29c970739bbc27396400c88b9a7c39aeff',
+  },
+  'public/assets/audio/moon-spring.m4a': {
+    bytes: 280141,
+    sha256: '55c9f11a9b71be09c2f5075618d91949dd9c0cfa908d3f8b3cf810581783a7df',
+  },
+  'public/assets/audio/market-lights.m4a': {
+    bytes: 248355,
+    sha256: 'f3a3446aaaa1d75d85722ccbc8ba2e0dfbb5f5e6cbfe990280b1959721087561',
+  },
+  'public/assets/audio/sword-tide.m4a': {
+    bytes: 149613,
+    sha256: 'b70eefa4b6a92270365bab43626f47f41b9fe866d4a31d1a1181ca319d31d4d5',
+  },
+  'public/assets/audio/abyss.m4a': {
+    bytes: 186974,
+    sha256: 'a51a955c2468ee838d392938cb8e489822e60dce16a0ab6c69c10715acb638c4',
+  },
+  'public/assets/audio/tribulation.m4a': {
+    bytes: 187164,
+    sha256: '898f8ed040ee9437f87658544ed99431c95be08c4dc7488ca57887c62dc01a09',
+  },
+  'public/assets/audio/immortal-gate.m4a': {
+    bytes: 373114,
+    sha256: '98a1a847c88dd621fd146b818a45615ea87310170851562dc3e148832f85ddf5',
+  },
+});
 // 一个路径可匹配原基线或明确批准中的任一版本；两者都没有记录时按新增二进制处理。
 function approvalsFor(base: ApprovedBinaries, path: string, art = EXPLICITLY_APPROVED_ART) {
-  return [base[path], art[path]].filter((item): item is BinaryApproval => item !== undefined);
+  return [base[path], art[path], SCENE_MUSIC[path]].filter(
+    (item): item is BinaryApproval => item !== undefined,
+  );
 }
 function matchesApproval(data: Uint8Array, approvals: BinaryApproval[]) {
   const hash = createHash('sha256').update(data).digest('hex');

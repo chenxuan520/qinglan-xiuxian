@@ -126,7 +126,7 @@ import {
   poisonousHazard,
   ENEMY_CONTROL,
 } from './regional-hazards.ts';
-import { medicineEffects, medicineLoot } from '../items/medicine-data.ts';
+import { medicineEffects, medicineLoot, medicineInfo } from '../items/medicine-data.ts';
 import { recordChronicle } from '../content/chronicle.ts';
 import { masteryBonus } from '../town/mortal.ts';
 import { formatNumber } from '../core/number-format.ts';
@@ -410,7 +410,7 @@ export class Game {
   tribulationNextAt = 1.2;
   tribulationOpeningDamage = 0;
   nextElite = 60;
-  onEvent: (name: string, items?: string[]) => void = () => {};
+  onEvent: (name: string, items?: string[], cue?: string) => void = () => {};
   private spawnBudget = 0;
   private lateEliteWaves = false;
   private serial = 0;
@@ -754,7 +754,7 @@ export class Game {
           realmIndex: realm.index,
         });
       } else this.#effect(this.player.x, this.player.y, 1.2, 85, '#ebd99c', 'pulse');
-      this.onEvent('breakthrough');
+      this.onEvent('breakthrough', undefined, major ? 'major' : undefined);
     }
   }
   snapshot() {
@@ -2109,7 +2109,7 @@ export class Game {
       kind: 'awaken',
       element: t.element,
     });
-    this.onEvent('evolve');
+    this.onEvent('evolve', undefined, t.element);
     // 觉醒一击随冲击环扩散结算，伤害按觉醒时的数值锁定。
     this.awakenWaves.push({
       weapon: w.id,
@@ -2920,7 +2920,11 @@ export class Game {
       }
       if (this.tribulation) {
         this.state = this.player.hp > 0 ? 'won' : 'lost';
-        this.onEvent(this.state === 'won' ? 'win' : 'lose');
+        this.onEvent(
+          this.state === 'won' ? 'win' : 'lose',
+          undefined,
+          this.state === 'won' ? 'tribulationWon' : undefined,
+        );
         return;
       }
       if (e.elite) this.onEvent('elite');
@@ -2966,6 +2970,7 @@ export class Game {
           rate;
       const lastBoss =
         !this.isFinalTrial || this.trialBossesDefeated === TRIAL_BOSS_STAGES.length - 1;
+      let rareDrop = false;
       const medicineBefore = e.boss ? { ...this.save.medicine.bag } : null;
       const loot = e.boss
         ? medicineLoot(
@@ -2980,6 +2985,7 @@ export class Game {
         recordChronicle(this.save, '妖王丹缘', loot.join('、'));
         for (const [id, count] of Object.entries(this.save.medicine.bag)) {
           const received = count - (medicineBefore?.[id] ?? 0);
+          if (received > 0 && medicineInfo(id)?.tier === '珍品') rareDrop = true;
           if (received > 0) this.loot.medicines[id] = (this.loot.medicines[id] ?? 0) + received;
         }
       }
@@ -3010,7 +3016,10 @@ export class Game {
           this.player.hp > 0,
           this.loot.curios,
         );
-        if (curio) this.loot.curios[curio] = 1;
+        if (curio) {
+          rareDrop = true;
+          this.loot.curios[curio] = 1;
+        }
       } else if (this.level < MAX_RUN_LEVEL)
         this.pickups.push({
           x: e.x,
@@ -3059,7 +3068,7 @@ export class Game {
           this.clearSovereignSkills();
           this.onEvent('win');
         }
-        this.onEvent('loot', collected);
+        this.onEvent('loot', collected, rareDrop ? 'rare' : undefined);
       }
     }
   }

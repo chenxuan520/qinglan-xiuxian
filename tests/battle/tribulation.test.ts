@@ -257,6 +257,10 @@ test('天劫护盾期间不能跳过招式，每次核心暴露伤害封顶；�
   const snapshot = source.snapshot();
   const damageBefore = source.stats.damage;
   const g = Game.createTribulation(save, source);
+  const wins: string[] = [];
+  g.onEvent = (name, _items, cue) => {
+    if (name === 'win') wins.push(cue ?? name);
+  };
   const boss = g.boss!;
   g.hitEnemy(boss, 1e12);
   assert.equal(boss.hp, boss.maxHp);
@@ -270,6 +274,7 @@ test('天劫护盾期间不能跳过招式，每次核心暴露伤害封顶；�
     assert.equal(boss.hp, hp);
   }
   assert.equal(g.state, 'won');
+  assert.deepEqual(wins, ['tribulationWon']);
   assert.equal(g.pickups.length, 0);
   assert.equal(g.bossCultivation, 0);
   assert.ok(completeTribulation(save, 1));

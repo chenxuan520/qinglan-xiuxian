@@ -167,7 +167,7 @@ import { assetUrl } from './core/asset-url.ts';
 import { MobileDisplay } from './battle/mobile-display.ts';
 
 import { FrameRate } from './battle/frame-rate.ts';
-import { GameAudio } from './battle/game-audio.ts';
+import { GameAudio, battleTrack } from './battle/game-audio.ts';
 import { SoundSettings } from './services/sound-settings.ts';
 import { commitSaveAction } from './core/save-action.ts';
 import type { TownScene } from './town/town-scene.ts';
@@ -813,6 +813,7 @@ const mobileDisplay = new MobileDisplay(() => {
 const battleHud = new BattleHud(ui, save, mobileDisplay);
 
 const medicinePanel = new MedicinePanel(save, modal, {
+  crafted: () => gameAudio.play('brew'),
   show: () => showPanel('medicine'),
   render: renderPanel,
   commit: (next) => {
@@ -902,6 +903,7 @@ function renderLobby(returnYears?: number) {
   void mobileDisplay.leave();
   const realm = currentRealm(save);
   const completed = save.completed.includes(FINAL_TRIAL_STAGE);
+  gameAudio.setTrack(completed ? 'immortal-gate' : 'qinglan-mist');
   document.body.classList.remove('in-game');
   document.body.classList.toggle('journey-complete', completed);
   document.body.classList.toggle('immortal-home', realm.max);
@@ -952,6 +954,7 @@ function renderLobby(returnYears?: number) {
 }
 
 function renderEpilogue() {
+  gameAudio.setTrack('immortal-gate');
   sceneFlow.renderEpilogue(shellBindings());
   queueRanking();
 }
@@ -1015,6 +1018,7 @@ function resumeHometown() {
   return true;
 }
 function renderDeparture() {
+  gameAudio.setTrack('moon-spring');
   return sceneFlow.renderDeparture(shellBindings());
 }
 function finishDeparture(skipOpening = false) {
@@ -1251,6 +1255,9 @@ function renderMortal(enter = false) {
     clearInput();
     void mobileDisplay.leave();
   }
+  gameAudio.setTrack(
+    inMarket ? 'market-lights' : inTown || mortalTab === 'town' ? 'moon-spring' : 'qinglan-mist',
+  );
   document.body.classList.remove('in-game', 'journey-complete', 'immortal-home');
   document.body.classList.add('in-mortal');
   document.body.classList.toggle('in-town', inTown || inMarket);
@@ -1616,6 +1623,7 @@ function renderRanking() {
   load();
 }
 function renderHud() {
+  if (game) gameAudio.setTrack(battleTrack(game));
   return sceneFlow.renderHud(shellBindings());
 }
 
@@ -1630,8 +1638,11 @@ function renderChoices() {
 function renderPause() {
   return sceneFlow.renderPause(shellBindings());
 }
-function gameEvent(name: string) {
-  return sceneFlow.gameEvent(shellBindings(), name);
+function gameEvent(name: string, _items?: string[], cue?: string) {
+  // 终关可能同时有两位妖王；只在最后一位倒下且战斗继续时回到历练曲。
+  if (game && (name === 'boss' || (name === 'loot' && game.state === 'playing')))
+    gameAudio.setTrack(battleTrack(game));
+  return sceneFlow.gameEvent(shellBindings(), name, cue);
 }
 
 function finishRun() {
@@ -2671,6 +2682,12 @@ document.addEventListener('click', (event) => {
     )
   )
     return;
+  if (
+    ['settings', 'guide', 'close', 'pause', 'resume', 'guide-tab', 'medicine-view'].includes(
+      target.dataset.action!,
+    )
+  )
+    gameAudio.play('select');
   handleAction(target.dataset.action!, target.dataset.id);
 });
 document.addEventListener('input', (event) => {
@@ -2685,6 +2702,13 @@ document.addEventListener('input', (event) => {
     return;
   }
   const input = event.target as HTMLInputElement;
+  const channel = input.dataset.channel;
+  if (panel === 'settings' && (channel === 'music' || channel === 'effects' || channel === 'ui')) {
+    if (!gameAudio.setChannel(channel, Number(input.value) / 100)) toast('分项音量未保存，请重试');
+    input.value = String(Math.round(gameAudio.levels[channel] * 100));
+    input.parentElement!.querySelector('output')!.textContent = input.value + '%';
+    return;
+  }
   if (!input.matches('input[data-volume]')) return;
   soundSettings.setVolume(Number(input.value) / 100);
   input.value = String(save.volume * 100);

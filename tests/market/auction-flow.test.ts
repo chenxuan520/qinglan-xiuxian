@@ -46,6 +46,7 @@ function harness(
     quantity?: string;
   } = {},
 ) {
+  const sounds: string[] = [];
   const save = freshSave('heaven', ['metal'], 'orthodox', () => 0.5);
   save.runs = 1;
   save.cultivation = 1;
@@ -159,6 +160,7 @@ function harness(
     executeAuctionTrade,
     clearInput: () => {},
     renderSaveLock: () => {},
+    gameAudio: { play: (name: string) => sounds.push(name) },
     toast: (s: string) => messages.push(s),
     document: { getElementById: () => ({ innerHTML: '' }) },
     localStorage: {
@@ -172,6 +174,7 @@ function harness(
   flow.runInContext(context);
   return {
     context,
+    sounds,
     save,
     run,
     lot,
@@ -265,6 +268,7 @@ test('真实竞拍路由原子写档、半岁一次、闭拍防重入、子区�
   assert.ok(h.save.stones < old);
   const current = JSON.stringify(h.save);
   h.action('auction-buy', '0');
+  assert.deepEqual(h.sounds, ['auction']);
   assert.equal(JSON.stringify(h.save), current);
 });
 test('真实竞拍保存失败及其他窗口写档不扣钱、扣龄或收入拍品', () => {
@@ -273,6 +277,7 @@ test('真实竞拍保存失败及其他窗口写档不扣钱、扣龄或收入�
     const old = JSON.stringify(h.save);
     h[f]();
     h.action('auction-buy', '0');
+    assert.deepEqual(h.sounds, []);
     assert.equal(JSON.stringify(h.save), old);
     assert.ok(h.messages.length || h.context.saveLock);
     assert.equal(h.note.hidden, true);

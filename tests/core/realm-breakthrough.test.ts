@@ -40,7 +40,10 @@ test('筑基至大乘各触发一次短演出，小阶段和真仙保留原有�
     const g = encounter(step);
     assert.equal(realmBreakthroughCue(g), null, '读取已有修为不触发演出');
     const events: string[] = [];
-    g.onEvent = (name) => events.push(name);
+    g.onEvent = (name, _items, cue) => {
+      events.push(name);
+      if (name === 'breakthrough') assert.equal(cue, step % 3 === 0 ? 'major' : undefined);
+    };
     earn(g);
     assert.equal(g.realm, step);
     assert.equal(events.filter((name) => name === 'breakthrough').length, 1);

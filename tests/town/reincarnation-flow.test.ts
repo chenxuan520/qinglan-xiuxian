@@ -219,7 +219,7 @@ function harness(save: SaveData) {
     window: { clearTimeout: noop, matchMedia: () => ({ matches: false }) },
     clearInterval: noop,
     clearInput: noop,
-    gameAudio: { sync: noop, play: noop },
+    gameAudio: { setTrack: noop, sync: noop, play: noop },
     mobileDisplay: { available: false, active: false, enter: noop, leave: noop },
     toast: (text: string) => messages.push(text),
     shownHumanLetters: new Set(['previous-life']),

@@ -674,8 +674,8 @@ export function renderPause(shell: ActionShell) {
   );
 }
 
-export function gameEvent(shell: ActionShell, name: string) {
-  shell.gameAudio.play(name);
+export function gameEvent(shell: ActionShell, name: string, cue?: string) {
+  shell.gameAudio.play(cue ?? name);
   if (name === 'altar' && shell.game) {
     shell.previousState = shell.game.state;
     if (shell.game.altar?.phase === 'prompt') {

@@ -128,17 +128,21 @@ Use case: stylized-concept. Asset type: one production-ready transparent PNG arc
 Use case: stylized-concept. Asset type: one production-ready transparent PNG architecture sprite atlas for a polished Chinese xianxia web game. EXACTLY 4 columns by 2 rows, eight separate demonic cultivation sect headquarters, row-major order. Landscape 1536x1024, each cell equal 384x512, each whole miniature building ensemble centered inside its own cell with 15 percent empty padding on every side. Authentic Chinese fantasy architecture, hand-painted richly detailed 2.5D isometric miniatures seen from a consistent three-quarter overhead view, aged obsidian, deep crimson, violet, tarnished bronze, restrained magical glow, crisp readable silhouettes. Match sophisticated jade-and-gold Chinese fantasy game craftsmanship, strong architectural variety, not repeated recolors. Genuine alpha-transparent background, soft contained contact shadows, NO grid, NO labels, NO text, NO UI, NO people, NO gore, no surrounding rectangular landscape panels. Row-major subjects: 1 Blood Scripture palace: dignified crimson temple surrounding a red crystal ritual pool, a pair of dark sweeping roof wings; 2 Heavenly Demon sect: towering black basalt fortress with imposing horned guardian statue and cracked violet glowing stone steps; 3 Nine Nether gate: monumental dark Chinese ceremonial gate spanning a miniature sunken chasm, cyan ghost lanterns, arched stone bridge; 4 White Bone citadel: pale ivory rib-like architectural buttresses supporting a black jade tiled keep, sculpted fantasy bone motif, no gore; 5 Soul Devouring abbey: round violet sanctuary with a floating hollow soul orb above its roof, pale wisps drawn into its center; 6 Curse altar: low hexagonal obsidian ritual courtyard with six leaning black curse pillars tied with crimson ribbons and a bronze ritual bell; 7 Soul Binding tower: tall narrow midnight-blue tower wrapped in bronze chains, hanging luminous lanterns and sealed spirit urns; 8 Fate Defying pavilion: sharply angular dark red pavilion raised on broken levitating stone terraces, immense fractured celestial wheel behind it, gold and violet rift glow. Every ensemble completely contained within its cell, no overlaps, no clipped finials, no connecting scenery between cells. Polished painterly video-game environment assets, not flat SVG or generic symbols.
 ```
 
-## 仙侠背景音乐（2026-09-20）
+## 仙侠背景音乐
 
-项目路径：`public/assets/audio/qinglan-mist.m4a`，曲名「青岚烟渚」。本项目原创五声音阶编曲，离线合成拨弦、笛箫与轻柔铺底音色，没有使用外部歌曲、录音或采样。72 BPM，24 小节，80 秒立体声循环，AAC 96 kbps，约 0.96 MB。混响与音符尾音回卷到开头，保持循环衔接；播放不参与战斗计算，也不阻塞场景加载。
+七首定稿均在 `public/assets/audio/`，使用 AAC 立体声、目标码率 48 kbps，合计 1,798,868 字节。游戏只在开启声音后使用一个循环播放实例，按场景切换音源。用户主动缓存离线资源时会下载全部曲目。
 
-可在安装了 Python 3、numpy 的 macOS 上使用系统 `afconvert` 重新生成：
+| 曲名     | 文件              |  秒 |   字节 |
+| -------- | ----------------- | --: | -----: |
+| 青岚云雾 | qinglan-mist.m4a  |  60 | 373507 |
+| 月下听泉 | moon-spring.m4a   |  45 | 280141 |
+| 坊间烟火 | market-lights.m4a |  40 | 248355 |
+| 剑起苍澜 | sword-tide.m4a    |  24 | 149613 |
+| 万妖临渊 | abyss.m4a         |  30 | 186974 |
+| 九霄问劫 | tribulation.m4a   |  30 | 187164 |
+| 叩仙门   | immortal-gate.m4a |  60 | 373114 |
 
-```bash
-python3 scripts/assets/generate-music.py
-```
-
-生成使用固定随机种子，临时 WAV 自动清理。运行和部署直接使用已提交的 M4A 文件，不需要 Python 或音频编码器。每次进入页面先静音，序章右上角和主界面提供开启声音按钮；普通点击 / 按键不触发播放。音乐和战斗音效共用总音量与静音，保留音量，导入存档不自动打开声音。
+《青岚云雾》可使用 Python 3、NumPy 和 FFmpeg 运行 `python3 scripts/assets/generate-music.py` 重制，输出到 `artifacts/audio/`，编码器版本可能影响文件散列。运行游戏无需合成工具。其余六首使用已渲染的定稿。本次仅授权上述七首的路径、字节数和 SHA-256，由 `scripts/assets/check-binaries.ts` 在工作树和提交历史中校验。原有素材基线保持不变。
 
 ## 最终首领：九天执劫仙尊（2026-09-19）
 

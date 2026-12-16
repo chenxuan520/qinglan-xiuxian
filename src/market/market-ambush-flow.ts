@@ -66,6 +66,7 @@ export function mountAmbush(shell: ActionShell, hold = false) {
   shell.closeNpcChat();
   shell.clearInput();
   shell.panel = 'market-ambush';
+  shell.gameAudio.setTrack('sword-tide');
   shell.panelFrame(...shell.marketAmbushPanel(encounter.held, isExtremeLife(shell.save)));
   hideClose(shell);
   shell.ambushScene?.destroy();

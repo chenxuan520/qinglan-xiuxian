@@ -160,7 +160,10 @@ test('仙器觉醒释放觉醒一击：420 像素内按八倍单击伤害结算�
     kind: 'pulse',
   }));
   const events: string[] = [];
-  g.onEvent = (name) => events.push(name);
+  g.onEvent = (name, _items, cue) => {
+    events.push(name);
+    if (name === 'evolve') assert.equal(cue, 'metal');
+  };
   assert.equal(g.choose(0), true);
   assert.equal(g.state, 'playing');
   // 冲击波尚在原点，所有妖物都要等环扩散到达后才结算。

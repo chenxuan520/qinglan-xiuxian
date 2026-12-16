@@ -323,6 +323,10 @@ test('逐王击杀通关，恢复后乱序击杀剩余妖王仍需全部倒下',
   const resumed = Game.restore(g.save, JSON.parse(JSON.stringify(g.snapshot())))!;
   assert.ok(resumed);
   resumed.resume();
+  const wins: string[] = [];
+  resumed.onEvent = (name, _items, cue) => {
+    if (name === 'win') wins.push(cue ?? name);
+  };
   for (let wave = 3; wave < 7; wave++) {
     resumed.time = TRIAL_BOSS_TIMES[wave] + wave * 5;
     resumed.update(0.01);
@@ -332,6 +336,7 @@ test('逐王击杀通关，恢复后乱序击杀剩余妖王仍需全部倒下',
     resumed.xp = 0;
   }
   assert.equal(resumed.state, 'won');
+  assert.deepEqual(wins, ['win']);
 });
 
 test('独立天劫保留已保存招式与计时', () => {

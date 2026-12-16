@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { setImmediate } from 'node:timers/promises';
-import { GameAudio } from '../../src/battle/game-audio.ts';
+import { GameAudio, battleTrack } from '../../src/battle/game-audio.ts';
 import { SoundSettings } from '../../src/services/sound-settings.ts';
 
 function harness() {
@@ -23,6 +23,7 @@ function harness() {
     music.paused = false;
   };
   const music = {
+    src: '',
     loop: false,
     paused: true,
     pause() {
@@ -305,4 +306,107 @@ test('多音效编排、滤波泛音与复用的噪声层互不共享节流时�
   assert.equal(h.counts().buffers, 1, '全部噪声瞬态共用单个噪声缓冲');
   assert.ok(h.filters.some((f) => f.type === 'bandpass' && f.frequency >= 1600));
   assert.ok(h.filters.some((f) => f.type === 'lowpass' && f.frequency <= 420));
+});
+
+test('五行觉醒各有音色，关键音效期间减少高频杂音，界面音量独立', () => {
+  const patterns = new Set<string>();
+  for (const name of ['metal', 'wood', 'water', 'fire', 'earth', 'major', 'tribulationWon']) {
+    const h = harness();
+    h.settings.setEnabled(true);
+    h.audio.play(name);
+    const count = h.notes.length;
+    assert.ok(count >= 3);
+    patterns.add(h.notes.map((n) => n.frequency).join(','));
+    h.audio.play('pickup');
+    assert.equal(h.notes.length, count);
+    h.audio.play('forge');
+    assert.ok(h.notes.length > count);
+    h.context.currentTime += 0.7;
+    const after = h.notes.length;
+    h.audio.play('pickup');
+    assert.equal(h.notes.length, after + 2);
+  }
+  assert.equal(patterns.size, 7);
+});
+test('分项音量不改变总音量，关闭界面音仍可播放战斗音', () => {
+  const h = harness();
+  h.audio.levels.ui = 0;
+  h.audio.levels.music = 0.5;
+  h.settings.setEnabled(true);
+  assert.equal(h.gains[1].value, 0.2);
+  for (const name of ['select', 'forge', 'brew', 'auction']) h.audio.play(name);
+  assert.equal(h.notes.length, 0);
+  h.audio.play('fire');
+  assert.ok(h.notes.length > 0);
+  assert.equal(h.state.volume, 0.37);
+});
+
+test('真仙首页首次开声才加载主题曲，离开切回原曲，重复绘制不重播', async () => {
+  const h = harness();
+  h.audio.setTrack('immortal-gate');
+  assert.equal(h.counts().musicSources, 0);
+  h.settings.setEnabled(true);
+  await setImmediate();
+  assert.match(h.counts().source, /immortal-gate\.m4a/);
+  h.audio.setTrack('immortal-gate');
+  assert.equal(h.counts().plays, 1);
+  h.audio.setTrack('qinglan-mist');
+  await setImmediate();
+  assert.match(h.music.src, /qinglan-mist\.m4a/);
+  h.audio.setTrack('immortal-gate');
+  await setImmediate();
+  assert.match(h.music.src, /immortal-gate\.m4a/);
+  assert.equal(h.counts().plays, 3);
+  assert.equal(h.counts().mediaNodes, 1);
+});
+
+test('七首场景音乐按需切换，静音跨场景只在重新开声时加载最后一首', async () => {
+  const h = harness();
+  h.settings.setEnabled(true);
+  await setImmediate();
+  for (const track of [
+    'moon-spring',
+    'market-lights',
+    'sword-tide',
+    'abyss',
+    'tribulation',
+    'immortal-gate',
+  ] as const) {
+    h.audio.setTrack(track);
+    h.audio.setTrack(track);
+    await setImmediate();
+    assert.ok(h.music.src.includes('/assets/audio/' + track + '.m4a'));
+  }
+  assert.equal(h.counts().plays, 7);
+  h.settings.setEnabled(false);
+  h.audio.setTrack('abyss');
+  h.audio.setTrack('qinglan-mist');
+  assert.ok(h.music.src.includes('immortal-gate'));
+  h.settings.setEnabled(true);
+  await setImmediate();
+  assert.ok(h.music.src.includes('qinglan-mist'));
+  assert.equal(h.counts().plays, 8);
+  assert.equal(h.counts().mediaNodes, 1);
+});
+
+test('妖王存活期间保持妖王曲，天劫独立于普通妖王', () => {
+  const boss = {} as NonNullable<Parameters<typeof battleTrack>[0]['boss']>;
+  assert.equal(battleTrack({ tribulation: 0, boss: undefined }), 'sword-tide');
+  assert.equal(battleTrack({ tribulation: 0, boss }), 'abyss');
+  assert.equal(battleTrack({ tribulation: 2, boss }), 'tribulation');
+});
+test('快速换曲时上一次播放失败不能打断或重复启动新曲', async () => {
+  const h = harness();
+  const pending: ((reason: Error) => void)[] = [];
+  h.setPlay(() => new Promise<void>((_, reject) => pending.push(reject)));
+  h.settings.setEnabled(true);
+  h.audio.setTrack('sword-tide');
+  pending[0](new Error('AbortError'));
+  await setImmediate();
+  h.audio.sync();
+  assert.equal(h.counts().plays, 2);
+  pending[1](new Error('NotAllowedError'));
+  await setImmediate();
+  h.audio.sync();
+  assert.equal(h.counts().plays, 3);
 });

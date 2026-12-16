@@ -172,6 +172,7 @@ test('丹药写入失败时不扣库存、灵石或年岁，重试成功仅结�
       };
       let stored = JSON.stringify(save),
         succeed = false,
+        crafted = 0,
         refreshes = 0,
         starters = 0;
       const original = stored;
@@ -180,6 +181,9 @@ test('丹药写入失败时不扣库存、灵石或年岁，重试成功仅结�
         save,
         { querySelector: () => null } as unknown as HTMLDivElement,
         {
+          crafted: () => {
+            crafted++;
+          },
           show: () => {},
           render: () => {},
           refresh: () => {
@@ -214,6 +218,7 @@ test('丹药写入失败时不扣库存、灵石或年岁，重试成功仅结�
       assert.equal(JSON.stringify(save), original);
       assert.equal(stored, original);
       assert.equal(refreshes, 0);
+      assert.equal(crafted, 0);
       assert.equal(starters, 0);
       assert.ok(messages.every((message) => message.includes('未生效')));
       succeed = true;
@@ -222,6 +227,7 @@ test('丹药写入失败时不扣库存、灵石或年岁，重试成功仅结�
       assert.notEqual(stored, original);
       assert.equal(refreshes, 1);
       assert.equal(starters, action === 'medicine-use' ? 1 : 0);
+      assert.equal(crafted, action === 'medicine-craft' ? 1 : 0);
       if (action === 'medicine-craft') {
         assert.equal(save.age, 25);
         assert.equal(save.stones, 9960);

@@ -10,6 +10,7 @@ interface MedicineContext {
   herbsShop: boolean;
 }
 interface MedicineActions {
+  crafted?(): void;
   show(): void;
   render(): void;
   refresh(): void;
@@ -93,7 +94,8 @@ export class MedicinePanel {
       return false;
     const save = structuredClone(this.save);
     let message = '';
-    let starterChanged = false;
+    let starterChanged = false,
+      crafted = false;
     if (action === 'medicine-use') {
       const input = modal.querySelector<HTMLInputElement>(`#medicine-quantity-${id}`);
       const result = useMedicine(save, id, context.pendingRun, input ? Number(input.value) : 1);
@@ -102,9 +104,11 @@ export class MedicinePanel {
     } else if (action === 'medicine-discard' && !context.pendingRun) {
       delete save.medicine.active[id];
       message = '药效已散去，丹药不返还';
-    } else if (action === 'medicine-craft')
-      message = craftMedicine(save, id, context.pendingRun).message;
-    else if (action === 'medicine-buy' && this.view === 'shop' && context.herbsShop)
+    } else if (action === 'medicine-craft') {
+      const result = craftMedicine(save, id, context.pendingRun);
+      message = result.message;
+      crafted = result.ok;
+    } else if (action === 'medicine-buy' && this.view === 'shop' && context.herbsShop)
       message = buyMedicine(save, id)
         ? `${medicineInfo(id)!.name}已收入丹囊`
         : '未能购买，请检查本批货物与灵石';
@@ -112,6 +116,7 @@ export class MedicinePanel {
       message = buyMedicineRecipe(save, id) ? '药方已习得，本世保留' : '未能购方，请检查灵石与药方';
     else return true;
     if (!this.commit(save)) return true;
+    if (crafted) actions.crafted?.();
     if (starterChanged) actions.starterChanged();
     actions.refresh();
     actions.toast(message);

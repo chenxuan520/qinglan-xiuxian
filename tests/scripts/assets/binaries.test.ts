@@ -387,3 +387,22 @@ for (const attack of ['manifest', 'inline']) {
     }
   });
 }
+
+test('场景音乐只放行定稿路径和内容，新增、改名或改动一个字节仍然拒绝', () => {
+  for (const track of [
+    'qinglan-mist',
+    'moon-spring',
+    'market-lights',
+    'sword-tide',
+    'abyss',
+    'tribulation',
+    'immortal-gate',
+  ]) {
+    const path = 'public/assets/audio/' + track + '.m4a';
+    const data = readFileSync(new URL('../../../' + path, import.meta.url));
+    assert.deepEqual(binaryBreaches([{ path, data }], {}), []);
+    assert.ok(binaryBreaches([{ path: path + '.m4a', data }], {}).length);
+    data[data.length - 1] ^= 1;
+    assert.ok(binaryBreaches([{ path, data }], {}).length);
+  }
+});
