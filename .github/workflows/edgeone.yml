@@ -63,13 +63,15 @@ jobs:
           PAGES_SOURCE: skills
           EDGEONE_PAGES_API_REGION: china
           EDGEONE_PAGES_ZONE_ID: zone-3yllcgojtew2
+          EO_HTTP_MAX_RETRIES: "6"
         run: |
-          max=8
-          delays=(8 16 32 60 90 120 150)
+          max=5
+          delays=(10 20 40 60)
           for attempt in $(seq 1 "$max"); do
             echo "Deploying to EdgeOne Makers (attempt ${attempt}/${max})..."
             rm -rf .edgeone
-            if edgeone makers deploy ./public -n qinglan-xiuxian -a chinese-mainland -e production --platform skill-unknown --json; then
+            if NODE_OPTIONS="--require ${{ github.workspace }}/scripts/ci/eo-http-retry.cjs" \
+              edgeone makers deploy ./public -n qinglan-xiuxian -a chinese-mainland -e production --platform skill-unknown --json; then
               exit 0
             fi
             if [ "$attempt" -ge "$max" ]; then
