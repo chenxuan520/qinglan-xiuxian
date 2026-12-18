@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { Worker } from 'node:worker_threads';
 import { CULTIVATION_PATHS, ROOT_STARTERS, SPIRIT_ROOTS } from '../../../src/core/data.ts';
 import type { LifeMode } from '../../../src/core/life-mode.ts';
-import type { MacroCadence, MacroSimMode } from './env.ts';
+import type { MacroCadence, MacroRewardShaping, MacroSimMode } from './env.ts';
 import {
   MACRO_PARAM_COUNT,
   createMacroAdam,
@@ -65,6 +65,7 @@ class ManagedMacroWorker {
     surrogatePath: string,
     cadence: MacroCadence,
     lifeMode: LifeMode = 'normal',
+    rewardShaping?: MacroRewardShaping,
   ) {
     this.id = id;
     this.worker = new Worker(WORKER_URL, {
@@ -75,6 +76,7 @@ class ManagedMacroWorker {
         surrogatePath,
         cadence,
         lifeMode,
+        rewardShaping,
         useStep1Move: true,
         useStep2Choice: true,
       },
@@ -140,8 +142,20 @@ export interface MacroEvalSummary {
   sixClearRate: number;
   avgCleared: number;
   avgRuns: number;
+  avgMaxSame: number;
+  peakSame: number;
   compositeScore: number;
-  byRoot: Record<string, { total: number; trialRate: number; sixRate: number; avgCleared: number }>;
+  byRoot: Record<
+    string,
+    {
+      total: number;
+      trialRate: number;
+      sixRate: number;
+      avgCleared: number;
+      avgRuns: number;
+      avgMaxSame: number;
+    }
+  >;
 }
 
 export function summarizeMacroEval(results: MacroEvalResult[]): MacroEvalSummary {
@@ -150,6 +164,8 @@ export function summarizeMacroEval(results: MacroEvalResult[]): MacroEvalSummary
   const sixClears = results.filter((r) => r.clearedNormal >= 6).length;
   const clearedSum = results.reduce((a, r) => a + r.clearedNormal, 0);
   const runsSum = results.reduce((a, r) => a + r.runs, 0);
+  const maxSameSum = results.reduce((a, r) => a + (r.maxSameStage ?? 0), 0);
+  const peakSame = results.reduce((m, r) => Math.max(m, r.maxSameStage ?? 0), 0);
   const trialRate = trialWins / n;
   const sixRate = sixClears / n;
   const avgCleared = clearedSum / n;
@@ -164,6 +180,8 @@ export function summarizeMacroEval(results: MacroEvalResult[]): MacroEvalSummary
       trialRate: sub.filter((r) => r.wonTrial).length / sub.length,
       sixRate: sub.filter((r) => r.clearedNormal >= 6).length / sub.length,
       avgCleared: sub.reduce((a, r) => a + r.clearedNormal, 0) / sub.length,
+      avgRuns: sub.reduce((a, r) => a + r.runs, 0) / sub.length,
+      avgMaxSame: sub.reduce((a, r) => a + (r.maxSameStage ?? 0), 0) / sub.length,
     };
   }
 
@@ -173,6 +191,8 @@ export function summarizeMacroEval(results: MacroEvalResult[]): MacroEvalSummary
     sixClearRate: sixRate,
     avgCleared,
     avgRuns: runsSum / n,
+    avgMaxSame: maxSameSum / n,
+    peakSame,
     compositeScore,
     byRoot,
   };
@@ -216,7 +236,7 @@ function fmtSummary(label: string, s: MacroEvalSummary): string {
   const r4 = s.byRoot.quad ? s.byRoot.quad.avgCleared.toFixed(2) : '-';
   const r5 = s.byRoot.five ? s.byRoot.five.avgCleared.toFixed(2) : '-';
   const r0 = s.byRoot.none ? s.byRoot.none.avgCleared.toFixed(2) : '-';
-  return `${label}: score=${s.compositeScore.toFixed(2)} | trial=${p(s.trialWinRate)} | six=${p(s.sixClearRate)}(avg${s.avgCleared.toFixed(2)}, 三${r3}, 四${r4}, 五${r5}, 无${r0}) | runs=${s.avgRuns.toFixed(1)}`;
+  return `${label}: score=${s.compositeScore.toFixed(2)} | trial=${p(s.trialWinRate)} | six=${p(s.sixClearRate)}(avg${s.avgCleared.toFixed(2)}, 三${r3}, 四${r4}, 五${r5}, 无${r0}) | runs=${s.avgRuns.toFixed(1)} same=${s.avgMaxSame.toFixed(1)}(pk${s.peakSame})`;
 }
 
 async function main() {
@@ -245,6 +265,11 @@ async function main() {
   let noUpdateGlobalBest = false;
   let tag = 's3-surr';
   let jobs = Math.min(64, availableParallelism());
+  let battleCost = 0;
+  let repeatCost = 0;
+  let repeatFree = 2;
+  let failExtraCost = 0;
+  let exemptNoneS0 = false;
 
   for (let i = 0; i < args.length; i++) {
     const a = args[i];
@@ -272,7 +297,16 @@ async function main() {
     else if (a === '--no-update-global-best') noUpdateGlobalBest = true;
     else if (a === '--tag') tag = args[++i];
     else if (a === '--jobs') jobs = Math.max(1, Number(args[++i]));
+    else if (a === '--battle-cost') battleCost = Number(args[++i]);
+    else if (a === '--repeat-cost') repeatCost = Number(args[++i]);
+    else if (a === '--repeat-free') repeatFree = Number(args[++i]);
+    else if (a === '--fail-extra-cost') failExtraCost = Number(args[++i]);
+    else if (a === '--exempt-none-s0') exemptNoneS0 = true;
   }
+  const rewardShaping: MacroRewardShaping | undefined =
+    battleCost > 0 || repeatCost > 0 || failExtraCost > 0
+      ? { battleCost, repeatCost, repeatFree, failExtraCost, exemptNoneS0 }
+      : undefined;
 
   mkdirSync(DEFAULT_OUT_DIR, { recursive: true });
   const metricsPath = join(DEFAULT_OUT_DIR, `metrics-${tag}.jsonl`);
@@ -308,12 +342,21 @@ async function main() {
   const adam = createMacroAdam();
   const workers = Array.from(
     { length: jobs },
-    (_, i) => new ManagedMacroWorker(i, mode, careersPerWorker, surrogatePath, cadence, lifeMode),
+    (_, i) =>
+      new ManagedMacroWorker(
+        i,
+        mode,
+        careersPerWorker,
+        surrogatePath,
+        cadence,
+        lifeMode,
+        rewardShaping,
+      ),
   );
   const evalTasks = buildMacroEvalTasks(mode === 'surrogate' ? 24 : 12);
 
   console.log(
-    `Launching Step 3 Macro PPO: mode=${mode}, lifeMode=${lifeMode}, workers=${workers.length}, params=${MACRO_PARAM_COUNT}, iters=${iters}, careers/it=${jobs * careersPerWorker}, eval=${evalTasks.length} tasks`,
+    `Launching Step 3 Macro PPO: mode=${mode}, lifeMode=${lifeMode}, workers=${workers.length}, params=${MACRO_PARAM_COUNT}, iters=${iters}, careers/it=${jobs * careersPerWorker}, eval=${evalTasks.length} tasks${rewardShaping ? `, shaping=${JSON.stringify(rewardShaping)}` : ''}`,
   );
 
   let bestScore = -Infinity;

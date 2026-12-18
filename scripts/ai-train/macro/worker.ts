@@ -9,6 +9,7 @@ import {
   type BattleAgentPair,
   type MacroCadence,
   type MacroDevice,
+  type MacroRewardShaping,
   type MacroSimMode,
 } from './env.ts';
 import { MACRO_PARAM_COUNT, createMacroScratch, ppoMacroMinibatchGrad } from './model.ts';
@@ -30,6 +31,7 @@ export interface MacroEvalResult {
   clearedNormal: number;
   wonTrial: boolean;
   runs: number;
+  maxSameStage: number;
   stop: string;
 }
 
@@ -44,6 +46,7 @@ if (!isMainThread && parentPort) {
     useStep1Move,
     useStep2Choice,
     lifeMode = 'normal',
+    rewardShaping,
   } = workerData as {
     workerId: number;
     simMode: MacroSimMode;
@@ -54,6 +57,7 @@ if (!isMainThread && parentPort) {
     useStep1Move: boolean;
     useStep2Choice: boolean;
     lifeMode?: LifeMode;
+    rewardShaping?: MacroRewardShaping;
   };
 
   const surrogateWeights =
@@ -173,6 +177,7 @@ if (!isMainThread && parentPort) {
               clearedNormal: r.clearedNormal,
               wonTrial: r.wonTrial,
               runs: r.runs,
+              maxSameStage: r.maxSameStage,
               stop: r.stop,
             };
           }
@@ -196,6 +201,7 @@ if (!isMainThread && parentPort) {
             clearedNormal: r.clearedNormal,
             wonTrial: r.wonTrial,
             runs: r.runs,
+            maxSameStage: r.maxSameStage,
             stop: r.stop,
           };
         });
@@ -237,6 +243,7 @@ if (!isMainThread && parentPort) {
             gaeLambda: msg.gaeLambda,
             rand: actionRand,
             recordTrajectory: true,
+            rewardShaping,
           });
           careers++;
           if (res.wonTrial) trialWins++;

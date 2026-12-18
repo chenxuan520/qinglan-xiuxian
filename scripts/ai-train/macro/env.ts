@@ -580,6 +580,14 @@ function resolveBoundaries(
   return { alive: false, reason: 'boundary-cap' };
 }
 
+export interface MacroRewardShaping {
+  battleCost?: number;
+  repeatCost?: number;
+  repeatFree?: number;
+  failExtraCost?: number;
+  exemptNoneS0?: boolean;
+}
+
 export interface MacroCareerResult {
   count: number;
   obs: Float32Array[];
@@ -595,6 +603,7 @@ export interface MacroCareerResult {
   clearedNormal: number;
   wonTrial: boolean;
   runs: number;
+  maxSameStage: number;
   stop: string;
   returnSum: number;
   actionHistogram: Record<string, number>;
@@ -618,6 +627,7 @@ export function runMacroCareer(opts: {
   rand?: () => number;
   recordTrajectory?: boolean;
   epsilonExplore?: number;
+  rewardShaping?: MacroRewardShaping;
   onBattleRecord?: (row: BattleRecordRow) => void;
 }): MacroCareerResult {
   const {
@@ -638,8 +648,14 @@ export function runMacroCareer(opts: {
     rand = makeSeeded(seed * 31337 + 17),
     recordTrajectory = true,
     epsilonExplore = 0,
+    rewardShaping,
     onBattleRecord,
   } = opts;
+  const battleCost = rewardShaping?.battleCost ?? 0;
+  const repeatCost = rewardShaping?.repeatCost ?? 0;
+  const repeatFree = rewardShaping?.repeatFree ?? 2;
+  const failExtraCost = rewardShaping?.failExtraCost ?? 0;
+  const exemptNoneS0 = rewardShaping?.exemptNoneS0 ?? false;
 
   if (weights.length !== MACRO_PARAM_COUNT) {
     throw new Error(`Invalid macro weights len=${weights.length}`);
@@ -683,6 +699,7 @@ export function runMacroCareer(opts: {
   let stop = 'step-cap';
   const maxSteps = 420;
   const maxBattles = 55;
+  const stageFights = new Int32Array(7);
 
   for (
     let step = 0;
@@ -771,7 +788,16 @@ export function runMacroCareer(opts: {
     const won = res.state === 'won';
     resetCycleAfterBattle(cycle, target.stage, won);
 
-    let stepReward = won ? 0 : -0.35;
+    const stageIdx = Math.max(0, Math.min(6, target.stage));
+    const visits = ++stageFights[stageIdx];
+    const exempt = exemptNoneS0 && root === 'none' && stageIdx === 0;
+    let stepReward = won ? 0 : -(0.35 + failExtraCost);
+    if (!exempt) {
+      if (battleCost > 0) stepReward -= battleCost;
+      if (repeatCost > 0 && visits > repeatFree) {
+        stepReward -= Math.min(2.0, repeatCost * (visits - repeatFree));
+      }
+    }
     const newStep = realmInfo(save.cultivation, save.completed.includes(FINAL_TRIAL_STAGE)).step;
     if (newStep > prevStep) {
       stepReward += 0.35 * (newStep - prevStep);
@@ -845,6 +871,10 @@ export function runMacroCareer(opts: {
 
   const clearedNormal = [0, 1, 2, 3, 4, 5].filter((s) => save.completed.includes(s)).length;
   const wonTrial = save.completed.includes(FINAL_TRIAL_STAGE);
+  let maxSameStage = 0;
+  for (let s = 0; s < stageFights.length; s++) {
+    if (stageFights[s] > maxSameStage) maxSameStage = stageFights[s];
+  }
   return {
     count,
     obs: obsList,
@@ -860,6 +890,7 @@ export function runMacroCareer(opts: {
     clearedNormal,
     wonTrial,
     runs: save.runs,
+    maxSameStage,
     stop,
     returnSum,
     actionHistogram: hist,
@@ -884,6 +915,7 @@ export function runEarnedRuleCareer(opts: {
   clearedNormal: number;
   wonTrial: boolean;
   runs: number;
+  maxSameStage: number;
   stop: string;
 } {
   const {
@@ -904,6 +936,7 @@ export function runEarnedRuleCareer(opts: {
   const rng = makeSeeded(seed * 104729 + 7919);
   const surrScratch = createSurrogateScratch();
   const surrIn = new Float32Array(SURROGATE_IN_DIM);
+  const stageFights = new Int32Array(7);
 
   let stop = 'attempt-cap';
   for (let stage = 0; stage <= FINAL_TRIAL_STAGE; stage++) {
@@ -933,6 +966,7 @@ export function runEarnedRuleCareer(opts: {
       }
 
       const bSeed = makeSeeded(seed * 65537 + save.runs * 131 + stage * 97);
+      stageFights[Math.max(0, Math.min(6, stage))]++;
       const res =
         simMode === 'real' && agents
           ? runRealStageBattle(save, stage, diff, bSeed, device, agents, cadence)
@@ -967,11 +1001,16 @@ export function runEarnedRuleCareer(opts: {
     if (!cleared || diedExtreme) break;
   }
 
+  let maxSameStage = 0;
+  for (let s = 0; s < stageFights.length; s++) {
+    if (stageFights[s] > maxSameStage) maxSameStage = stageFights[s];
+  }
   return {
     root,
     clearedNormal: [0, 1, 2, 3, 4, 5].filter((s) => save.completed.includes(s)).length,
     wonTrial: save.completed.includes(FINAL_TRIAL_STAGE),
     runs: save.runs,
+    maxSameStage,
     stop,
   };
 }

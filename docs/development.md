@@ -150,7 +150,7 @@ QINGLAN_AI_WEIGHTS_FILE=artifacts/ai-train/ai-weights-v1.bin node --experimental
 node --experimental-strip-types scripts/ai-train/export-macro-weights.ts
 ```
 
-输出为忽略目录产物 `artifacts/ai-train/ai-macro-v1.bin`（`QLMC`＋小端 u32 版本 1＋小端 u32 的 `61645`/`61645`＋小端 Float32），合计 **493,176 字节**，SHA-256 为 **`8013b5ac5cf3e2176931bb87af1fd3efa20ffc06cbd1f94ad6d7789bb5e28a21`**。正式附件由发布 Release 托管，`.github/workflows/cloudflare.yml` 传入变量 `QINGLAN_MACRO_AI_WEIGHTS_URL`，本地验证支持 `QINGLAN_MACRO_AI_WEIGHTS_FILE`；`scripts/assets/restore-ai-weights.ts` 默认同时恢复并校验战斗与宏观两份权重（可用 `--only-battle` 或 `--only-macro` 单项恢复）。本地预览构建与 5173 原子更新同样在复制静态资源前用 `restore-ai-weights.ts` 原子写入 `dist/ai/weights-v1.bin` 与 `dist/ai/macro-v1.bin`。本地 `tests/macro/macro-parity.test.ts` 对照 `scripts/ai-train/macro/{actions,obs,model}.ts` 核对 179 动作掩码完全一致、1,092 维观测与合法 logits 误差小于 `1e-5` 及 Top-1/Top-3 决策一致。
+输出为忽略目录产物 `artifacts/ai-train/ai-macro-v1.bin`（`QLMC`＋小端 u32 版本 1＋小端 u32 的 `61645`/`61645`＋小端 Float32），合计 **493,176 字节**，SHA-256 为 **`b666022330bb8b2544ad1677475c21614cf2345581d2a56d26d1e89fd77fb650`**。正式附件由发布 Release 托管，`.github/workflows/cloudflare.yml` 传入变量 `QINGLAN_MACRO_AI_WEIGHTS_URL`，本地验证支持 `QINGLAN_MACRO_AI_WEIGHTS_FILE`；`scripts/assets/restore-ai-weights.ts` 默认同时恢复并校验战斗与宏观两份权重（可用 `--only-battle` 或 `--only-macro` 单项恢复）。本地预览构建与 5173 原子更新同样在复制静态资源前用 `restore-ai-weights.ts` 原子写入 `dist/ai/weights-v1.bin` 与 `dist/ai/macro-v1.bin`。本地 `tests/macro/macro-parity.test.ts` 对照 `scripts/ai-train/macro/{actions,obs,model}.ts` 核对 179 动作掩码完全一致、1,092 维观测与合法 logits 误差小于 `1e-5` 及 Top-1/Top-3 决策一致。
 
 ## 性能门禁与渲染实测
 
