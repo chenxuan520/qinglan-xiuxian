@@ -41,7 +41,40 @@ jobs:
         run: npm ci
       - name: Install EdgeOne CLI
         if: env.EDGEONE_PAGES_API_TOKEN != ''
-        run: npm install -g edgeone@1.7.8
-      - name: Build, restore promo video and AI weights, and deploy
+        run: |
+          for i in 1 2 3; do
+            if npm install -g edgeone@1.7.8; then
+              exit 0
+            fi
+            echo "Install EdgeOne CLI attempt ${i}/3 failed; retrying in 10s..." >&2
+            sleep 10
+          done
+          exit 1
+      - name: Build and restore promo video and AI weights
         if: env.EDGEONE_PAGES_API_TOKEN != ''
-        run: npm run deploy:edgeone
+        run: |
+          npm run build:edgeone
+          node --experimental-strip-types scripts/assets/restore-promo-video.ts artifacts/edgeone/public
+          node --experimental-strip-types scripts/assets/restore-ai-weights.ts artifacts/edgeone/public
+      - name: Deploy to EdgeOne Makers (with retries)
+        if: env.EDGEONE_PAGES_API_TOKEN != ''
+        working-directory: artifacts/edgeone
+        env:
+          PAGES_SOURCE: skills
+          EDGEONE_PAGES_API_REGION: china
+          EDGEONE_PAGES_ZONE_ID: zone-3yllcgojtew2
+        run: |
+          max=5
+          for attempt in $(seq 1 "$max"); do
+            echo "Deploying to EdgeOne Makers (attempt ${attempt}/${max})..."
+            if edgeone makers deploy ./public -n qinglan-xiuxian -a chinese-mainland -e production --platform skill-unknown --json; then
+              exit 0
+            fi
+            if [ "$attempt" -ge "$max" ]; then
+              echo "::error::EdgeOne Makers deployment failed after ${max} attempts."
+              exit 1
+            fi
+            wait_sec=$((attempt * 15))
+            echo "Deploy attempt ${attempt}/${max} failed; retrying in ${wait_sec}s..." >&2
+            sleep "$wait_sec"
+          done
