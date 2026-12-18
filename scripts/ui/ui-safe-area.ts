@@ -9,8 +9,28 @@ import { freshSave, readSave } from '../../src/core/progress.ts';
 import { Game } from '../../src/battle/game.ts';
 import { chromePath, openUiBrowser, assertLocalPage } from './ui-browser.ts';
 
-export async function safeAreaBrowser(output: string) {
-  const executable = chromePath();
+export const SAFE_AREA_LAUNCH_RETRIES = 3;
+export const SAFE_AREA_LAUNCH_TIMEOUT_MS = 30_000;
+const SAFE_AREA_RETRY_DELAY_MS = 1_000;
+const MAX_STDERR_CHARS = 4_000;
+
+export interface SafeAreaBrowserOptions {
+  retries?: number;
+  retryDelayMs?: number;
+  timeoutMs?: number;
+  launch?: () => Promise<SafeAreaBrowserHandle>;
+  onRetry?: (attempt: number, maxRetries: number, error: unknown) => void;
+}
+
+export type SafeAreaBrowserHandle = Awaited<ReturnType<typeof openUiBrowser>> & {
+  inset: (url: string, top: number) => Promise<void>;
+};
+
+async function launchSafeAreaBrowserOnce(
+  executable: string,
+  output: string,
+  timeoutMs: number,
+): Promise<SafeAreaBrowserHandle> {
   const profile = await mkdtemp(join(tmpdir(), 'qinglan-safe-area-'));
   const args = [
     '--headless=new',
@@ -21,7 +41,28 @@ export async function safeAreaBrowser(output: string) {
     `--user-data-dir=${profile}`,
   ];
   if (process.env.HTTPS_PROXY) args.push(`--proxy-server=${process.env.HTTPS_PROXY}`);
-  const chrome = spawn(executable, [...args, 'about:blank'], { stdio: 'ignore' });
+  const chrome = spawn(executable, [...args, 'about:blank'], {
+    stdio: ['ignore', 'ignore', 'pipe'],
+  });
+  let stderrTail = '';
+  chrome.stderr?.on('data', (chunk: Buffer | string) => {
+    stderrTail = (stderrTail + String(chunk)).slice(-MAX_STDERR_CHARS);
+  });
+  const waitStderrDrain = () => {
+    const stream = chrome.stderr;
+    if (!stream || stream.readableEnded || stream.destroyed) return Promise.resolve();
+    return new Promise<void>((done) => {
+      const finish = () => {
+        clearTimeout(timer);
+        stream.off('end', finish);
+        stream.off('close', finish);
+        done();
+      };
+      const timer = setTimeout(finish, 200);
+      stream.once('end', finish);
+      stream.once('close', finish);
+    });
+  };
   let launchError: Error | undefined;
   chrome.on('error', (error) => {
     launchError = error;
@@ -43,18 +84,35 @@ export async function safeAreaBrowser(output: string) {
           chrome.kill();
         });
       }
+      chrome.stderr?.destroy();
       await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
   };
   try {
-    const until = Date.now() + 15000;
+    const until = Date.now() + timeoutMs;
     let port = 0;
     while (!port) {
       try {
-        port = Number((await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0]);
+        const parsed = Number(
+          (await readFile(join(profile, 'DevToolsActivePort'), 'utf8')).split('\n')[0],
+        );
+        if (Number.isInteger(parsed) && parsed > 0 && parsed <= 65535) port = parsed;
       } catch {}
       if (launchError) throw launchError;
-      if (chrome.exitCode !== null || Date.now() > until) throw new Error('独立Chrome未能启动');
+      const exited = chrome.exitCode !== null || chrome.signalCode !== null;
+      if (exited || (!port && Date.now() > until)) {
+        if (exited) await waitStderrDrain();
+        const detail = stderrTail.trim();
+        const reason =
+          chrome.exitCode !== null
+            ? `exit=${chrome.exitCode}`
+            : chrome.signalCode !== null
+              ? `signal=${chrome.signalCode}`
+              : `timeout=${timeoutMs}ms`;
+        throw new Error(
+          detail ? `独立Chrome未能启动（${reason}）：${detail}` : `独立Chrome未能启动（${reason}）`,
+        );
+      }
       if (!port) await new Promise((done) => setTimeout(done, 100));
     }
     const address = `http://127.0.0.1:${port}`;
@@ -109,6 +167,38 @@ export async function safeAreaBrowser(output: string) {
     await close();
     throw error;
   }
+}
+
+export async function safeAreaBrowser(
+  output: string,
+  options: SafeAreaBrowserOptions = {},
+): Promise<SafeAreaBrowserHandle> {
+  const retries = Math.max(0, Math.floor(options.retries ?? SAFE_AREA_LAUNCH_RETRIES));
+  const retryDelayMs = Math.max(0, options.retryDelayMs ?? SAFE_AREA_RETRY_DELAY_MS);
+  const timeoutMs = Math.max(100, options.timeoutMs ?? SAFE_AREA_LAUNCH_TIMEOUT_MS);
+  const executable = options.launch ? '' : chromePath();
+  const launchOnce =
+    options.launch ?? (() => launchSafeAreaBrowserOnce(executable, output, timeoutMs));
+  const onRetry =
+    options.onRetry ??
+    ((attempt, maxRetries, error) => {
+      console.warn(
+        `独立Chrome启动失败（已失败第 ${attempt}/${maxRetries + 1} 次，将自动重试）：${error instanceof Error ? error.message : String(error)}`,
+      );
+    });
+
+  let lastError: unknown;
+  for (let attempt = 0; attempt <= retries; attempt++) {
+    try {
+      return await launchOnce();
+    } catch (error) {
+      lastError = error;
+      if (attempt >= retries) break;
+      onRetry(attempt + 1, retries, error);
+      if (retryDelayMs > 0) await new Promise((done) => setTimeout(done, retryDelayMs));
+    }
+  }
+  throw lastError;
 }
 
 function fixture(boss: boolean) {
